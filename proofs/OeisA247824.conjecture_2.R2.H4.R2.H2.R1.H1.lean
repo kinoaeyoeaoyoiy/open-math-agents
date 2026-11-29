@@ -1301,6 +1301,535 @@ theorem pi32768 : Nat.primeCounting 32768 = 3512 := by
 end
 end PrimeResidues.Windows
 
+
+namespace PrimeResidues
+lemma legendre {ps : List ℕ} (hsort : ps.Pairwise (· > ·)) (hprime : ∀ p ∈ ps, Nat.Prime p)
+    (hcomp : ∀ p ∈ ps, ∀ q, Nat.Prime q → q < p → q ∈ ps) (x : ℕ) :
+    ps.foldr (fun (p : ℕ) (f : ℕ → ℕ) (t : ℕ) => if t < p then (if t = 0 then 0 else 1) else f t - f (t / p)) id x =
+      ((Icc 1 x).filter (fun n => ∀ p ∈ ps, ¬ p ∣ n)).card := by
+  let sieveSet (ps : List ℕ) (x : ℕ) := (Icc 1 x).filter (fun n => ∀ p ∈ ps, ¬ p ∣ n)
+  have mem_sieveSet {ps : List ℕ} {x n : ℕ} :
+      n ∈ sieveSet ps x ↔ (1 ≤ n ∧ n ≤ x) ∧ ∀ p ∈ ps, ¬ p ∣ n := by
+    simp [sieveSet]
+  
+  have sieveSet_nil (x : ℕ) : sieveSet [] x = Finset.Icc 1 x := by
+    ext n; simp [sieveSet]
+  
+  /- Legendre's recursion step. -/
+  have card_sieveSet_cons {p : ℕ} {ps : List ℕ} (hp : p.Prime) (hps : ∀ q ∈ ps, q.Prime ∧ q ≠ p)
+      (x : ℕ) :
+      (sieveSet (p :: ps) x).card = (sieveSet ps x).card - (sieveSet ps (x / p)).card := by
+    have hsplit : sieveSet (p :: ps) x = (sieveSet ps x).filter (fun n => ¬ p ∣ n) := by
+      ext n; simp [sieveSet, List.mem_cons]; tauto
+    have himage : (sieveSet ps x).filter (fun n => p ∣ n) = (sieveSet ps (x / p)).image (p * ·) := by
+      ext n
+      simp only [Finset.mem_filter, mem_sieveSet, Finset.mem_image]
+      constructor
+      · rintro ⟨⟨⟨h1, hx⟩, hq⟩, ⟨m, rfl⟩⟩
+        refine ⟨m, ⟨⟨?_, ?_⟩, ?_⟩, rfl⟩
+        · rcases Nat.eq_zero_or_pos m with rfl | hm
+          · simp at h1
+          · exact hm
+        · exact (Nat.le_div_iff_mul_le hp.pos).2 (by rw [mul_comm]; exact hx)
+        · intro q hq' hdvd
+          exact hq q hq' (dvd_mul_of_dvd_right hdvd p)
+      · rintro ⟨m, ⟨⟨h1, hm⟩, hq⟩, rfl⟩
+        refine ⟨⟨⟨?_, ?_⟩, ?_⟩, dvd_mul_right p m⟩
+        · exact Nat.one_le_iff_ne_zero.2 (mul_ne_zero hp.ne_zero (by omega))
+        · rw [mul_comm]; exact (Nat.le_div_iff_mul_le hp.pos).1 hm
+        · intro q hq' hdvd
+          obtain ⟨hqp, hqne⟩ := hps q hq'
+          rcases (Nat.Prime.dvd_mul hqp).1 hdvd with h | h
+          · exact hqne ((Nat.prime_dvd_prime_iff_eq hqp hp).1 h)
+          · exact hq q hq' h
+    have hcard := Finset.card_filter_add_card_filter_not (s := sieveSet ps x) (fun n => p ∣ n)
+    rw [himage, Finset.card_image_of_injective _ (mul_right_injective₀ hp.ne_zero)] at hcard
+    rw [hsplit]
+    omega
+  
+  /- Pruning: below `p`, only `1` survives the sieve by all primes less than `p`. -/
+  have card_sieveSet_of_lt {p : ℕ} {ps : List ℕ} (hps : ∀ q ∈ ps, q.Prime)
+      (hcomplete : ∀ q, q.Prime → q < p → q ∈ ps) {x : ℕ} (hx : x < p) :
+      (sieveSet (p :: ps) x).card = if x = 0 then 0 else 1 := by
+    split_ifs with h0
+    · subst h0; simp [sieveSet]
+    · have : sieveSet (p :: ps) x = {1} := by
+        ext n
+        simp only [mem_sieveSet, Finset.mem_singleton, List.mem_cons, forall_eq_or_imp]
+        constructor
+        · rintro ⟨⟨h1, hnx⟩, -, hq⟩
+          by_contra hne
+          have hn1 : n ≠ 1 := hne
+          have hmf := Nat.minFac_prime hn1
+          have hlt : Nat.minFac n < p := lt_of_le_of_lt (Nat.minFac_le (by omega)) (by omega)
+          exact hq _ (hcomplete _ hmf hlt) (Nat.minFac_dvd n)
+        · rintro rfl
+          refine ⟨⟨le_rfl, by omega⟩, ?_, ?_⟩
+          · intro h
+            have := Nat.le_of_dvd one_pos h
+            omega
+          · intro q hq; exact Nat.Prime.not_dvd_one (hps q hq)
+      rw [this, Finset.card_singleton]
+  
+  change _ = (sieveSet ps x).card
+  induction ps generalizing x with
+  | nil => simp [sieveSet_nil]
+  | cons p ps ih =>
+    obtain ⟨hgt,hs⟩ := List.pairwise_cons.mp hsort
+    have hp := hprime p List.mem_cons_self
+    have hq (q) (hq : q ∈ ps) := hprime q (List.mem_cons_of_mem p hq)
+    have hc (q) (h : q.Prime) (lt : q < p) : q ∈ ps := by
+      rcases List.mem_cons.mp (hcomp p List.mem_cons_self q h lt) with eq | hm
+      · omega
+      · exact hm
+    have closed (r) (hr : r ∈ ps) (q) (h : q.Prime) (lt : q < r) := hc q h (lt.trans (hgt r hr))
+    simp only [List.foldr_cons]
+    split_ifs with lt zero
+    · rw [card_sieveSet_of_lt hq hc lt, if_pos zero]
+    · rw [card_sieveSet_of_lt hq hc lt, if_neg zero]
+    · rw [card_sieveSet_cons hp (fun q h => ⟨hq q h, (hgt q h).ne⟩), ih hs hq closed, ih hs hq closed]
+
+lemma legendre_range (y x : ℕ) :
+    (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr
+      (fun (p : ℕ) (f : ℕ → ℕ) (t : ℕ) => if t < p then (if t = 0 then 0 else 1) else f t - f (t / p)) id x) =
+    ((Icc 1 x).filter (fun n => ∀ p ∈ Nat.primesLE y, ¬ p ∣ n)).card := by
+  let ps := ((List.range (y+1)).filter (fun p => decide p.Prime)).reverse
+  have mem (p : ℕ) : p ∈ ps ↔ p ∈ Nat.primesLE y := by simp [ps, Nat.mem_primesLE]
+  have hsort : ps.Pairwise (· > ·) := by
+    apply List.pairwise_reverse.mpr
+    exact List.pairwise_lt_range.filter _
+  have e := legendre hsort (fun p hp => Nat.prime_of_mem_primesLE ((mem p).mp hp))
+    (fun p hp q hq hlt => (mem q).mpr (Nat.mem_primesLE.mpr ⟨hlt.le.trans (Nat.le_of_mem_primesLE ((mem p).mp hp)), hq⟩)) x
+  convert e using 1
+  congr 1
+  ext n
+  simp only [mem_filter, mem_Icc, mem]
+
+def sifted (t b : ℕ) : ℕ :=
+  ((Icc 1 t).filter (fun n => ∀ p ∈ Nat.primesLE b, ¬p ∣ n)).card
+
+noncomputable def leaves (x y : ℕ) : ℤ :=
+  let ds := (Icc 1 y).filter Squarefree
+  let pairs := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
+  ∑ e ∈ pairs.filter (fun e => ¬e.1*e.2 ≤ y),
+    -moebius e.1 * (sifted (x/(e.1*e.2)) (e.2-1) : ℤ)
+
+
+end PrimeResidues
+
+namespace PrimeResidues
+open Finset ArithmeticFunction
+
+def partialSift (ps : List ℕ) (t : ℕ) : ℕ :=
+  ps.foldr (fun (p : ℕ) (f : ℕ → ℕ) (u : ℕ) =>
+    if u < p then (if u=0 then 0 else 1) else f u - f (u/p)) id t
+
+def preceding (p : ℕ) : List ℕ := ((List.range (p-1+1)).filter (fun q => decide q.Prime)).reverse
+
+theorem partialSift_correct (p t : ℕ) : partialSift (preceding p) t = sifted t (p-1) :=
+  legendre_range _ _
+
+noncomputable def leafRow (x y p : ℕ) : ℤ :=
+  ∑ d ∈ (Icc 1 y).filter Squarefree,
+    if p ∈ Nat.primesLE (if d=1 then y else d.minFac-1) ∧ ¬d*p ≤ y then
+      -moebius d * (sifted (x/(d*p)) (p-1) : ℤ) else 0
+
+/-- The contribution of any chosen finite set of sieving primes. -/
+noncomputable def remainingLeaves (x y : ℕ) (small : Finset ℕ) : ℤ :=
+  let ds := (Icc 1 y).filter Squarefree
+  let pairs := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
+  ∑ e ∈ pairs.filter (fun e => ¬ e.1*e.2 ≤ y ∧ e.2 ∉ small),
+    -moebius e.1 * (sifted (x/(e.1*e.2)) (e.2-1) : ℤ)
+
+theorem leaves_rows (x y : ℕ) (small : Finset ℕ) :
+    leaves x y = (∑ p ∈ small, leafRow x y p) + remainingLeaves x y small := by
+  classical
+  let ds := (Icc 1 y).filter Squarefree
+  let factors (d : ℕ) := Nat.primesLE (if d=1 then y else d.minFac-1)
+  let piece (d p : ℕ) : ℤ := -moebius d * (sifted (x/(d*p)) (p-1) : ℤ)
+  have one (d : ℕ) :
+      (∑ p ∈ factors d, (if ¬d*p≤y then piece d p else 0)) =
+      (∑ p ∈ small, if p ∈ factors d ∧ ¬d*p≤y then piece d p else 0) +
+      ∑ p ∈ factors d, if ¬d*p≤y ∧ p ∉ small then piece d p else 0 := by
+    have sd : small.filter (fun p => p ∈ factors d ∧ ¬d*p≤y) =
+        ((factors d).filter (fun p => ¬d*p≤y)).filter (fun p => p ∈ small) := by
+      ext p; simp only [mem_filter]; tauto
+    have rd : (factors d).filter (fun p => ¬d*p≤y ∧ p ∉ small) =
+        ((factors d).filter (fun p => ¬d*p≤y)).filter (fun p => p ∉ small) := by
+      ext p; simp only [mem_filter]; tauto
+    simp only [← Finset.sum_filter, sd, rd, Finset.sum_filter_add_sum_filter_not]
+  unfold leaves remainingLeaves leafRow
+  simp only [Finset.sum_filter, Finset.sum_sigma]
+  rw [Finset.sum_comm (s:=small), ← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro d _
+  by_cases hd : Squarefree d
+  · simpa only [if_pos hd] using one d
+  · simp only [hd, if_false, sum_const_zero, add_zero]
+
+noncomputable def rowTerm (x p : ℕ) (ps : List ℕ) (d : ℕ) : ℤ :=
+  if (if d=1 then 32768 else least d-1) < p ∨ d*p ≤ 32768 then 0
+  else -mu 16 d * (partialSift ps (x/(d*p)) : ℤ)
+
+set_option maxRecDepth 6000 in
+private theorem rowTree (x p : ℕ) (ps : List ℕ) (pp : p.Prime) (valid : preceding p = ps) :
+    treeSum (rowTerm x p ps) 15 1 = leafRow x 32768 p := by
+  rw [treeSum_eq, leafRow]
+  have hi : Ico 1 (1+2^15) = Icc 1 32768 := by
+    ext d; simp only [mem_Ico,mem_Icc]; omega
+  rw [hi, Finset.sum_filter]
+  apply Finset.sum_congr rfl
+  intro d _
+  simp only [rowTerm, least_eq, mu_eq, ← valid, partialSift_correct, Nat.mem_primesLE, pp, and_true]
+  by_cases sq : Squarefree d
+  · rw [if_pos sq]
+    by_cases hi : p ≤ (if d=1 then 32768 else d.minFac-1)
+    · by_cases cross : d*p ≤ 32768
+      · simp only [cross, not_true_eq_false, and_false, or_true, if_true, if_false]
+      · simp only [not_lt.mpr hi, cross, not_false_eq_true, hi, and_self,
+          or_self, if_true, if_false]
+    · have lt := Nat.lt_of_not_ge hi
+      simp only [lt, hi, false_and, true_or, if_true, if_false]
+  · rw [if_neg sq, moebius_eq_zero_of_not_squarefree sq]
+    split <;> simp
+
+end PrimeResidues
+
+namespace PrimeResidues
+open Finset ArithmeticFunction
+
+private theorem treeSum_add (f g : ℕ → ℤ) (k lo : ℕ) :
+    treeSum (fun d => f d + g d) k lo = treeSum f k lo + treeSum g k lo := by
+  rw [treeSum_eq, sum_add_distrib, ← treeSum_eq, ← treeSum_eq]
+
+def smallPrimes : Finset ℕ := {2, 3, 5, 7, 11, 13, 17, 19, 23}
+
+noncomputable def smallTerm (x d : ℕ) : ℤ :=
+  (rowTerm x 2 [] d) +
+  (rowTerm x 3 [2] d) +
+  (rowTerm x 5 [3, 2] d) +
+  (rowTerm x 7 [5, 3, 2] d) +
+  (rowTerm x 11 [7, 5, 3, 2] d) +
+  (rowTerm x 13 [11, 7, 5, 3, 2] d) +
+  (rowTerm x 17 [13, 11, 7, 5, 3, 2] d) +
+  (rowTerm x 19 [17, 13, 11, 7, 5, 3, 2] d) +
+  (rowTerm x 23 [19, 17, 13, 11, 7, 5, 3, 2] d)
+
+private theorem smallTree (x : ℕ) : treeSum (smallTerm x) 15 1 =
+    ∑ p ∈ smallPrimes, leafRow x 32768 p := by
+  have r2 := rowTree x 2 [] (by decide) (by decide +kernel)
+  have r3 := rowTree x 3 [2] (by decide) (by decide +kernel)
+  have r5 := rowTree x 5 [3, 2] (by decide) (by decide +kernel)
+  have r7 := rowTree x 7 [5, 3, 2] (by decide) (by decide +kernel)
+  have r11 := rowTree x 11 [7, 5, 3, 2] (by decide) (by decide +kernel)
+  have r13 := rowTree x 13 [11, 7, 5, 3, 2] (by decide) (by decide +kernel)
+  have r17 := rowTree x 17 [13, 11, 7, 5, 3, 2] (by decide) (by decide +kernel)
+  have r19 := rowTree x 19 [17, 13, 11, 7, 5, 3, 2] (by decide) (by decide +kernel)
+  have r23 := rowTree x 23 [19, 17, 13, 11, 7, 5, 3, 2] (by decide) (by decide +kernel)
+  unfold smallTerm
+  simp only [treeSum_add, r2, r3, r5, r7, r11, r13, r17, r19, r23]
+  simp [smallPrimes, add_assoc]
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 12000000 in
+section
+private theorem sa9_0 : treeSum (smallTerm 11092009835083) 9 1 = (0 : ℤ) := by decide +kernel
+private theorem sa9_1 : treeSum (smallTerm 11092009835083) 9 513 = (0 : ℤ) := by decide +kernel
+private theorem sa9_2 : treeSum (smallTerm 11092009835083) 9 1025 = (897659869 : ℤ) := by decide +kernel
+private theorem sa9_3 : treeSum (smallTerm 11092009835083) 9 1537 = (4709929534 : ℤ) := by decide +kernel
+private theorem sa9_4 : treeSum (smallTerm 11092009835083) 9 2049 = (6334709152 : ℤ) := by decide +kernel
+private theorem sa9_5 : treeSum (smallTerm 11092009835083) 9 2561 = (6601127811 : ℤ) := by decide +kernel
+private theorem sa9_6 : treeSum (smallTerm 11092009835083) 9 3073 = (6525043669 : ℤ) := by decide +kernel
+private theorem sa9_7 : treeSum (smallTerm 11092009835083) 9 3585 = (5276080003 : ℤ) := by decide +kernel
+private theorem sa9_8 : treeSum (smallTerm 11092009835083) 9 4097 = (3702032550 : ℤ) := by decide +kernel
+private theorem sa9_9 : treeSum (smallTerm 11092009835083) 9 4609 = (5687702860 : ℤ) := by decide +kernel
+private theorem sa9_10 : treeSum (smallTerm 11092009835083) 9 5121 = (1845713649 : ℤ) := by decide +kernel
+private theorem sa9_11 : treeSum (smallTerm 11092009835083) 9 5633 = (4540887806 : ℤ) := by decide +kernel
+private theorem sa9_12 : treeSum (smallTerm 11092009835083) 9 6145 = (2377381825 : ℤ) := by decide +kernel
+private theorem sa9_13 : treeSum (smallTerm 11092009835083) 9 6657 = (4262237992 : ℤ) := by decide +kernel
+private theorem sa9_14 : treeSum (smallTerm 11092009835083) 9 7169 = (2671050766 : ℤ) := by decide +kernel
+private theorem sa9_15 : treeSum (smallTerm 11092009835083) 9 7681 = (1691647477 : ℤ) := by decide +kernel
+private theorem sa9_16 : treeSum (smallTerm 11092009835083) 9 8193 = (1750830444 : ℤ) := by decide +kernel
+private theorem sa9_17 : treeSum (smallTerm 11092009835083) 9 8705 = (2970456674 : ℤ) := by decide +kernel
+private theorem sa9_18 : treeSum (smallTerm 11092009835083) 9 9217 = (2743544975 : ℤ) := by decide +kernel
+private theorem sa9_19 : treeSum (smallTerm 11092009835083) 9 9729 = (2132579616 : ℤ) := by decide +kernel
+private theorem sa9_20 : treeSum (smallTerm 11092009835083) 9 10241 = (1776944715 : ℤ) := by decide +kernel
+private theorem sa9_21 : treeSum (smallTerm 11092009835083) 9 10753 = (-1136923245 : ℤ) := by decide +kernel
+private theorem sa9_22 : treeSum (smallTerm 11092009835083) 9 11265 = (-3171538131 : ℤ) := by decide +kernel
+private theorem sa9_23 : treeSum (smallTerm 11092009835083) 9 11777 = (4901111090 : ℤ) := by decide +kernel
+private theorem sa9_24 : treeSum (smallTerm 11092009835083) 9 12289 = (4392059517 : ℤ) := by decide +kernel
+private theorem sa9_25 : treeSum (smallTerm 11092009835083) 9 12801 = (1890648170 : ℤ) := by decide +kernel
+private theorem sa9_26 : treeSum (smallTerm 11092009835083) 9 13313 = (668404327 : ℤ) := by decide +kernel
+private theorem sa9_27 : treeSum (smallTerm 11092009835083) 9 13825 = (-3125094862 : ℤ) := by decide +kernel
+private theorem sa9_28 : treeSum (smallTerm 11092009835083) 9 14337 = (4163956654 : ℤ) := by decide +kernel
+private theorem sa9_29 : treeSum (smallTerm 11092009835083) 9 14849 = (3355520887 : ℤ) := by decide +kernel
+private theorem sa9_30 : treeSum (smallTerm 11092009835083) 9 15361 = (2080112794 : ℤ) := by decide +kernel
+private theorem sa9_31 : treeSum (smallTerm 11092009835083) 9 15873 = (143934314 : ℤ) := by decide +kernel
+private theorem sa9_32 : treeSum (smallTerm 11092009835083) 9 16385 = (-7309112704 : ℤ) := by decide +kernel
+private theorem sa9_33 : treeSum (smallTerm 11092009835083) 9 16897 = (356618712 : ℤ) := by decide +kernel
+private theorem sa9_34 : treeSum (smallTerm 11092009835083) 9 17409 = (-2491815028 : ℤ) := by decide +kernel
+private theorem sa9_35 : treeSum (smallTerm 11092009835083) 9 17921 = (12766017820 : ℤ) := by decide +kernel
+private theorem sa9_36 : treeSum (smallTerm 11092009835083) 9 18433 = (-14250405318 : ℤ) := by decide +kernel
+private theorem sa9_37 : treeSum (smallTerm 11092009835083) 9 18945 = (-3117005327 : ℤ) := by decide +kernel
+private theorem sa9_38 : treeSum (smallTerm 11092009835083) 9 19457 = (4357784265 : ℤ) := by decide +kernel
+private theorem sa9_39 : treeSum (smallTerm 11092009835083) 9 19969 = (2756251411 : ℤ) := by decide +kernel
+private theorem sa9_40 : treeSum (smallTerm 11092009835083) 9 20481 = (-4307140927 : ℤ) := by decide +kernel
+private theorem sa9_41 : treeSum (smallTerm 11092009835083) 9 20993 = (2836742869 : ℤ) := by decide +kernel
+private theorem sa9_42 : treeSum (smallTerm 11092009835083) 9 21505 = (8728667470 : ℤ) := by decide +kernel
+private theorem sa9_43 : treeSum (smallTerm 11092009835083) 9 22017 = (2042300526 : ℤ) := by decide +kernel
+private theorem sa9_44 : treeSum (smallTerm 11092009835083) 9 22529 = (3566105460 : ℤ) := by decide +kernel
+private theorem sa9_45 : treeSum (smallTerm 11092009835083) 9 23041 = (-5300753754 : ℤ) := by decide +kernel
+private theorem sa9_46 : treeSum (smallTerm 11092009835083) 9 23553 = (11534875860 : ℤ) := by decide +kernel
+private theorem sa9_47 : treeSum (smallTerm 11092009835083) 9 24065 = (6705599 : ℤ) := by decide +kernel
+private theorem sa9_48 : treeSum (smallTerm 11092009835083) 9 24577 = (-8204230034 : ℤ) := by decide +kernel
+private theorem sa9_49 : treeSum (smallTerm 11092009835083) 9 25089 = (-298137906 : ℤ) := by decide +kernel
+private theorem sa9_50 : treeSum (smallTerm 11092009835083) 9 25601 = (1363270072 : ℤ) := by decide +kernel
+private theorem sa9_51 : treeSum (smallTerm 11092009835083) 9 26113 = (-1999550300 : ℤ) := by decide +kernel
+private theorem sa9_52 : treeSum (smallTerm 11092009835083) 9 26625 = (5285702377 : ℤ) := by decide +kernel
+private theorem sa9_53 : treeSum (smallTerm 11092009835083) 9 27137 = (-9084128958 : ℤ) := by decide +kernel
+private theorem sa9_54 : treeSum (smallTerm 11092009835083) 9 27649 = (4991069740 : ℤ) := by decide +kernel
+private theorem sa9_55 : treeSum (smallTerm 11092009835083) 9 28161 = (1681888613 : ℤ) := by decide +kernel
+private theorem sa9_56 : treeSum (smallTerm 11092009835083) 9 28673 = (-352852138 : ℤ) := by decide +kernel
+private theorem sa9_57 : treeSum (smallTerm 11092009835083) 9 29185 = (-3840294195 : ℤ) := by decide +kernel
+private theorem sa9_58 : treeSum (smallTerm 11092009835083) 9 29697 = (1580952338 : ℤ) := by decide +kernel
+private theorem sa9_59 : treeSum (smallTerm 11092009835083) 9 30209 = (-2389448538 : ℤ) := by decide +kernel
+private theorem sa9_60 : treeSum (smallTerm 11092009835083) 9 30721 = (1103422895 : ℤ) := by decide +kernel
+private theorem sa9_61 : treeSum (smallTerm 11092009835083) 9 31233 = (-610758041 : ℤ) := by decide +kernel
+private theorem sa9_62 : treeSum (smallTerm 11092009835083) 9 31745 = (-1511052165 : ℤ) := by decide +kernel
+private theorem sa9_63 : treeSum (smallTerm 11092009835083) 9 32257 = (5246121691 : ℤ) := by decide +kernel
+private theorem sa10_0 : treeSum (smallTerm 11092009835083) 10 1 = (0 : ℤ) := join sa9_0 sa9_1
+private theorem sa10_1 : treeSum (smallTerm 11092009835083) 10 1025 = (5607589403 : ℤ) := join sa9_2 sa9_3
+private theorem sa10_2 : treeSum (smallTerm 11092009835083) 10 2049 = (12935836963 : ℤ) := join sa9_4 sa9_5
+private theorem sa10_3 : treeSum (smallTerm 11092009835083) 10 3073 = (11801123672 : ℤ) := join sa9_6 sa9_7
+private theorem sa10_4 : treeSum (smallTerm 11092009835083) 10 4097 = (9389735410 : ℤ) := join sa9_8 sa9_9
+private theorem sa10_5 : treeSum (smallTerm 11092009835083) 10 5121 = (6386601455 : ℤ) := join sa9_10 sa9_11
+private theorem sa10_6 : treeSum (smallTerm 11092009835083) 10 6145 = (6639619817 : ℤ) := join sa9_12 sa9_13
+private theorem sa10_7 : treeSum (smallTerm 11092009835083) 10 7169 = (4362698243 : ℤ) := join sa9_14 sa9_15
+private theorem sa10_8 : treeSum (smallTerm 11092009835083) 10 8193 = (4721287118 : ℤ) := join sa9_16 sa9_17
+private theorem sa10_9 : treeSum (smallTerm 11092009835083) 10 9217 = (4876124591 : ℤ) := join sa9_18 sa9_19
+private theorem sa10_10 : treeSum (smallTerm 11092009835083) 10 10241 = (640021470 : ℤ) := join sa9_20 sa9_21
+private theorem sa10_11 : treeSum (smallTerm 11092009835083) 10 11265 = (1729572959 : ℤ) := join sa9_22 sa9_23
+private theorem sa10_12 : treeSum (smallTerm 11092009835083) 10 12289 = (6282707687 : ℤ) := join sa9_24 sa9_25
+private theorem sa10_13 : treeSum (smallTerm 11092009835083) 10 13313 = (-2456690535 : ℤ) := join sa9_26 sa9_27
+private theorem sa10_14 : treeSum (smallTerm 11092009835083) 10 14337 = (7519477541 : ℤ) := join sa9_28 sa9_29
+private theorem sa10_15 : treeSum (smallTerm 11092009835083) 10 15361 = (2224047108 : ℤ) := join sa9_30 sa9_31
+private theorem sa10_16 : treeSum (smallTerm 11092009835083) 10 16385 = (-6952493992 : ℤ) := join sa9_32 sa9_33
+private theorem sa10_17 : treeSum (smallTerm 11092009835083) 10 17409 = (10274202792 : ℤ) := join sa9_34 sa9_35
+private theorem sa10_18 : treeSum (smallTerm 11092009835083) 10 18433 = (-17367410645 : ℤ) := join sa9_36 sa9_37
+private theorem sa10_19 : treeSum (smallTerm 11092009835083) 10 19457 = (7114035676 : ℤ) := join sa9_38 sa9_39
+private theorem sa10_20 : treeSum (smallTerm 11092009835083) 10 20481 = (-1470398058 : ℤ) := join sa9_40 sa9_41
+private theorem sa10_21 : treeSum (smallTerm 11092009835083) 10 21505 = (10770967996 : ℤ) := join sa9_42 sa9_43
+private theorem sa10_22 : treeSum (smallTerm 11092009835083) 10 22529 = (-1734648294 : ℤ) := join sa9_44 sa9_45
+private theorem sa10_23 : treeSum (smallTerm 11092009835083) 10 23553 = (11541581459 : ℤ) := join sa9_46 sa9_47
+private theorem sa10_24 : treeSum (smallTerm 11092009835083) 10 24577 = (-8502367940 : ℤ) := join sa9_48 sa9_49
+private theorem sa10_25 : treeSum (smallTerm 11092009835083) 10 25601 = (-636280228 : ℤ) := join sa9_50 sa9_51
+private theorem sa10_26 : treeSum (smallTerm 11092009835083) 10 26625 = (-3798426581 : ℤ) := join sa9_52 sa9_53
+private theorem sa10_27 : treeSum (smallTerm 11092009835083) 10 27649 = (6672958353 : ℤ) := join sa9_54 sa9_55
+private theorem sa10_28 : treeSum (smallTerm 11092009835083) 10 28673 = (-4193146333 : ℤ) := join sa9_56 sa9_57
+private theorem sa10_29 : treeSum (smallTerm 11092009835083) 10 29697 = (-808496200 : ℤ) := join sa9_58 sa9_59
+private theorem sa10_30 : treeSum (smallTerm 11092009835083) 10 30721 = (492664854 : ℤ) := join sa9_60 sa9_61
+private theorem sa10_31 : treeSum (smallTerm 11092009835083) 10 31745 = (3735069526 : ℤ) := join sa9_62 sa9_63
+private theorem sa11_0 : treeSum (smallTerm 11092009835083) 11 1 = (5607589403 : ℤ) := join sa10_0 sa10_1
+private theorem sa11_1 : treeSum (smallTerm 11092009835083) 11 2049 = (24736960635 : ℤ) := join sa10_2 sa10_3
+private theorem sa11_2 : treeSum (smallTerm 11092009835083) 11 4097 = (15776336865 : ℤ) := join sa10_4 sa10_5
+private theorem sa11_3 : treeSum (smallTerm 11092009835083) 11 6145 = (11002318060 : ℤ) := join sa10_6 sa10_7
+private theorem sa11_4 : treeSum (smallTerm 11092009835083) 11 8193 = (9597411709 : ℤ) := join sa10_8 sa10_9
+private theorem sa11_5 : treeSum (smallTerm 11092009835083) 11 10241 = (2369594429 : ℤ) := join sa10_10 sa10_11
+private theorem sa11_6 : treeSum (smallTerm 11092009835083) 11 12289 = (3826017152 : ℤ) := join sa10_12 sa10_13
+private theorem sa11_7 : treeSum (smallTerm 11092009835083) 11 14337 = (9743524649 : ℤ) := join sa10_14 sa10_15
+private theorem sa11_8 : treeSum (smallTerm 11092009835083) 11 16385 = (3321708800 : ℤ) := join sa10_16 sa10_17
+private theorem sa11_9 : treeSum (smallTerm 11092009835083) 11 18433 = (-10253374969 : ℤ) := join sa10_18 sa10_19
+private theorem sa11_10 : treeSum (smallTerm 11092009835083) 11 20481 = (9300569938 : ℤ) := join sa10_20 sa10_21
+private theorem sa11_11 : treeSum (smallTerm 11092009835083) 11 22529 = (9806933165 : ℤ) := join sa10_22 sa10_23
+private theorem sa11_12 : treeSum (smallTerm 11092009835083) 11 24577 = (-9138648168 : ℤ) := join sa10_24 sa10_25
+private theorem sa11_13 : treeSum (smallTerm 11092009835083) 11 26625 = (2874531772 : ℤ) := join sa10_26 sa10_27
+private theorem sa11_14 : treeSum (smallTerm 11092009835083) 11 28673 = (-5001642533 : ℤ) := join sa10_28 sa10_29
+private theorem sa11_15 : treeSum (smallTerm 11092009835083) 11 30721 = (4227734380 : ℤ) := join sa10_30 sa10_31
+private theorem sa12_0 : treeSum (smallTerm 11092009835083) 12 1 = (30344550038 : ℤ) := join sa11_0 sa11_1
+private theorem sa12_1 : treeSum (smallTerm 11092009835083) 12 4097 = (26778654925 : ℤ) := join sa11_2 sa11_3
+private theorem sa12_2 : treeSum (smallTerm 11092009835083) 12 8193 = (11967006138 : ℤ) := join sa11_4 sa11_5
+private theorem sa12_3 : treeSum (smallTerm 11092009835083) 12 12289 = (13569541801 : ℤ) := join sa11_6 sa11_7
+private theorem sa12_4 : treeSum (smallTerm 11092009835083) 12 16385 = (-6931666169 : ℤ) := join sa11_8 sa11_9
+private theorem sa12_5 : treeSum (smallTerm 11092009835083) 12 20481 = (19107503103 : ℤ) := join sa11_10 sa11_11
+private theorem sa12_6 : treeSum (smallTerm 11092009835083) 12 24577 = (-6264116396 : ℤ) := join sa11_12 sa11_13
+private theorem sa12_7 : treeSum (smallTerm 11092009835083) 12 28673 = (-773908153 : ℤ) := join sa11_14 sa11_15
+private theorem sa13_0 : treeSum (smallTerm 11092009835083) 13 1 = (57123204963 : ℤ) := join sa12_0 sa12_1
+private theorem sa13_1 : treeSum (smallTerm 11092009835083) 13 8193 = (25536547939 : ℤ) := join sa12_2 sa12_3
+private theorem sa13_2 : treeSum (smallTerm 11092009835083) 13 16385 = (12175836934 : ℤ) := join sa12_4 sa12_5
+private theorem sa13_3 : treeSum (smallTerm 11092009835083) 13 24577 = (-7038024549 : ℤ) := join sa12_6 sa12_7
+private theorem sa14_0 : treeSum (smallTerm 11092009835083) 14 1 = (82659752902 : ℤ) := join sa13_0 sa13_1
+private theorem sa14_1 : treeSum (smallTerm 11092009835083) 14 16385 = (5137812385 : ℤ) := join sa13_2 sa13_3
+private theorem sa15_0 : treeSum (smallTerm 11092009835083) 15 1 = (87797565287 : ℤ) := join sa14_0 sa14_1
+
+theorem smallLeaves_a : (∑ p ∈ smallPrimes, leafRow 11092009835083 32768 p) = 87797565287 :=
+  (smallTree _).symm.trans sa15_0
+
+private theorem sb9_0 : treeSum (smallTerm 30110134441897) 9 1 = (0 : ℤ) := by decide +kernel
+private theorem sb9_1 : treeSum (smallTerm 30110134441897) 9 513 = (0 : ℤ) := by decide +kernel
+private theorem sb9_2 : treeSum (smallTerm 30110134441897) 9 1025 = (2436768366 : ℤ) := by decide +kernel
+private theorem sb9_3 : treeSum (smallTerm 30110134441897) 9 1537 = (12785474684 : ℤ) := by decide +kernel
+private theorem sb9_4 : treeSum (smallTerm 30110134441897) 9 2049 = (17196066792 : ℤ) := by decide +kernel
+private theorem sb9_5 : treeSum (smallTerm 30110134441897) 9 2561 = (17919281381 : ℤ) := by decide +kernel
+private theorem sb9_6 : treeSum (smallTerm 30110134441897) 9 3073 = (17712745057 : ℤ) := by decide +kernel
+private theorem sb9_7 : treeSum (smallTerm 30110134441897) 9 3585 = (14322334826 : ℤ) := by decide +kernel
+private theorem sb9_8 : treeSum (smallTerm 30110134441897) 9 4097 = (10049459043 : ℤ) := by decide +kernel
+private theorem sb9_9 : treeSum (smallTerm 30110134441897) 9 4609 = (15439717376 : ℤ) := by decide +kernel
+private theorem sb9_10 : treeSum (smallTerm 30110134441897) 9 5121 = (5010334976 : ℤ) := by decide +kernel
+private theorem sb9_11 : treeSum (smallTerm 30110134441897) 9 5633 = (12326597836 : ℤ) := by decide +kernel
+private theorem sb9_12 : treeSum (smallTerm 30110134441897) 9 6145 = (6453590215 : ℤ) := by decide +kernel
+private theorem sb9_13 : treeSum (smallTerm 30110134441897) 9 6657 = (11570180774 : ℤ) := by decide +kernel
+private theorem sb9_14 : treeSum (smallTerm 30110134441897) 9 7169 = (7250777623 : ℤ) := by decide +kernel
+private theorem sb9_15 : treeSum (smallTerm 30110134441897) 9 7681 = (4592110363 : ℤ) := by decide +kernel
+private theorem sb9_16 : treeSum (smallTerm 30110134441897) 9 8193 = (4752767250 : ℤ) := by decide +kernel
+private theorem sb9_17 : treeSum (smallTerm 30110134441897) 9 8705 = (8063538600 : ℤ) := by decide +kernel
+private theorem sb9_18 : treeSum (smallTerm 30110134441897) 9 9217 = (7447568851 : ℤ) := by decide +kernel
+private theorem sb9_19 : treeSum (smallTerm 30110134441897) 9 9729 = (5789055244 : ℤ) := by decide +kernel
+private theorem sb9_20 : treeSum (smallTerm 30110134441897) 9 10241 = (4823656443 : ℤ) := by decide +kernel
+private theorem sb9_21 : treeSum (smallTerm 30110134441897) 9 10753 = (-3086267669 : ℤ) := by decide +kernel
+private theorem sb9_22 : treeSum (smallTerm 30110134441897) 9 11265 = (-8609390218 : ℤ) := by decide +kernel
+private theorem sb9_23 : treeSum (smallTerm 30110134441897) 9 11777 = (13304452049 : ℤ) := by decide +kernel
+private theorem sb9_24 : treeSum (smallTerm 30110134441897) 9 12289 = (11922591553 : ℤ) := by decide +kernel
+private theorem sb9_25 : treeSum (smallTerm 30110134441897) 9 12801 = (5132313514 : ℤ) := by decide +kernel
+private theorem sb9_26 : treeSum (smallTerm 30110134441897) 9 13313 = (1814436184 : ℤ) := by decide +kernel
+private theorem sb9_27 : treeSum (smallTerm 30110134441897) 9 13825 = (-8483316124 : ℤ) := by decide +kernel
+private theorem sb9_28 : treeSum (smallTerm 30110134441897) 9 14337 = (11303388409 : ℤ) := by decide +kernel
+private theorem sb9_29 : treeSum (smallTerm 30110134441897) 9 14849 = (9108825671 : ℤ) := by decide +kernel
+private theorem sb9_30 : treeSum (smallTerm 30110134441897) 9 15361 = (5646629814 : ℤ) := by decide +kernel
+private theorem sb9_31 : treeSum (smallTerm 30110134441897) 9 15873 = (390720927 : ℤ) := by decide +kernel
+private theorem sb9_32 : treeSum (smallTerm 30110134441897) 9 16385 = (-19841162292 : ℤ) := by decide +kernel
+private theorem sb9_33 : treeSum (smallTerm 30110134441897) 9 16897 = (968069555 : ℤ) := by decide +kernel
+private theorem sb9_34 : treeSum (smallTerm 30110134441897) 9 17409 = (-6764228229 : ℤ) := by decide +kernel
+private theorem sb9_35 : treeSum (smallTerm 30110134441897) 9 17921 = (34654361005 : ℤ) := by decide +kernel
+private theorem sb9_36 : treeSum (smallTerm 30110134441897) 9 18433 = (-38683847750 : ℤ) := by decide +kernel
+private theorem sb9_37 : treeSum (smallTerm 30110134441897) 9 18945 = (-8461356250 : ℤ) := by decide +kernel
+private theorem sb9_38 : treeSum (smallTerm 30110134441897) 9 19457 = (11829548610 : ℤ) := by decide +kernel
+private theorem sb9_39 : treeSum (smallTerm 30110134441897) 9 19969 = (7482061697 : ℤ) := by decide +kernel
+private theorem sb9_40 : treeSum (smallTerm 30110134441897) 9 20481 = (-11692073356 : ℤ) := by decide +kernel
+private theorem sb9_41 : treeSum (smallTerm 30110134441897) 9 20993 = (7700562013 : ℤ) := by decide +kernel
+private theorem sb9_42 : treeSum (smallTerm 30110134441897) 9 21505 = (23694655492 : ℤ) := by decide +kernel
+private theorem sb9_43 : treeSum (smallTerm 30110134441897) 9 22017 = (5543985645 : ℤ) := by decide +kernel
+private theorem sb9_44 : treeSum (smallTerm 30110134441897) 9 22529 = (9680474172 : ℤ) := by decide +kernel
+private theorem sb9_45 : treeSum (smallTerm 30110134441897) 9 23041 = (-14389313603 : ℤ) := by decide +kernel
+private theorem sb9_46 : treeSum (smallTerm 30110134441897) 9 23553 = (31312329216 : ℤ) := by decide +kernel
+private theorem sb9_47 : treeSum (smallTerm 30110134441897) 9 24065 = (18202851 : ℤ) := by decide +kernel
+private theorem sb9_48 : treeSum (smallTerm 30110134441897) 9 24577 = (-22271028797 : ℤ) := by decide +kernel
+private theorem sb9_49 : treeSum (smallTerm 30110134441897) 9 25089 = (-809318879 : ℤ) := by decide +kernel
+private theorem sb9_50 : treeSum (smallTerm 30110134441897) 9 25601 = (3700703926 : ℤ) := by decide +kernel
+private theorem sb9_51 : treeSum (smallTerm 30110134441897) 9 26113 = (-5427936727 : ℤ) := by decide +kernel
+private theorem sb9_52 : treeSum (smallTerm 30110134441897) 9 26625 = (14348455413 : ℤ) := by decide +kernel
+private theorem sb9_53 : treeSum (smallTerm 30110134441897) 9 27137 = (-24659583551 : ℤ) := by decide +kernel
+private theorem sb9_54 : treeSum (smallTerm 30110134441897) 9 27649 = (13548652036 : ℤ) := by decide +kernel
+private theorem sb9_55 : treeSum (smallTerm 30110134441897) 9 28161 = (4565619273 : ℤ) := by decide +kernel
+private theorem sb9_56 : treeSum (smallTerm 30110134441897) 9 28673 = (-957845013 : ℤ) := by decide +kernel
+private theorem sb9_57 : treeSum (smallTerm 30110134441897) 9 29185 = (-10424781178 : ℤ) := by decide +kernel
+private theorem sb9_58 : treeSum (smallTerm 30110134441897) 9 29697 = (4291619809 : ℤ) := by decide +kernel
+private theorem sb9_59 : treeSum (smallTerm 30110134441897) 9 30209 = (-6486346319 : ℤ) := by decide +kernel
+private theorem sb9_60 : treeSum (smallTerm 30110134441897) 9 30721 = (2995328372 : ℤ) := by decide +kernel
+private theorem sb9_61 : treeSum (smallTerm 30110134441897) 9 31233 = (-1657950803 : ℤ) := by decide +kernel
+private theorem sb9_62 : treeSum (smallTerm 30110134441897) 9 31745 = (-4101870243 : ℤ) := by decide +kernel
+private theorem sb9_63 : treeSum (smallTerm 30110134441897) 9 32257 = (14241010566 : ℤ) := by decide +kernel
+private theorem sb10_0 : treeSum (smallTerm 30110134441897) 10 1 = (0 : ℤ) := join sb9_0 sb9_1
+private theorem sb10_1 : treeSum (smallTerm 30110134441897) 10 1025 = (15222243050 : ℤ) := join sb9_2 sb9_3
+private theorem sb10_2 : treeSum (smallTerm 30110134441897) 10 2049 = (35115348173 : ℤ) := join sb9_4 sb9_5
+private theorem sb10_3 : treeSum (smallTerm 30110134441897) 10 3073 = (32035079883 : ℤ) := join sb9_6 sb9_7
+private theorem sb10_4 : treeSum (smallTerm 30110134441897) 10 4097 = (25489176419 : ℤ) := join sb9_8 sb9_9
+private theorem sb10_5 : treeSum (smallTerm 30110134441897) 10 5121 = (17336932812 : ℤ) := join sb9_10 sb9_11
+private theorem sb10_6 : treeSum (smallTerm 30110134441897) 10 6145 = (18023770989 : ℤ) := join sb9_12 sb9_13
+private theorem sb10_7 : treeSum (smallTerm 30110134441897) 10 7169 = (11842887986 : ℤ) := join sb9_14 sb9_15
+private theorem sb10_8 : treeSum (smallTerm 30110134441897) 10 8193 = (12816305850 : ℤ) := join sb9_16 sb9_17
+private theorem sb10_9 : treeSum (smallTerm 30110134441897) 10 9217 = (13236624095 : ℤ) := join sb9_18 sb9_19
+private theorem sb10_10 : treeSum (smallTerm 30110134441897) 10 10241 = (1737388774 : ℤ) := join sb9_20 sb9_21
+private theorem sb10_11 : treeSum (smallTerm 30110134441897) 10 11265 = (4695061831 : ℤ) := join sb9_22 sb9_23
+private theorem sb10_12 : treeSum (smallTerm 30110134441897) 10 12289 = (17054905067 : ℤ) := join sb9_24 sb9_25
+private theorem sb10_13 : treeSum (smallTerm 30110134441897) 10 13313 = (-6668879940 : ℤ) := join sb9_26 sb9_27
+private theorem sb10_14 : treeSum (smallTerm 30110134441897) 10 14337 = (20412214080 : ℤ) := join sb9_28 sb9_29
+private theorem sb10_15 : treeSum (smallTerm 30110134441897) 10 15361 = (6037350741 : ℤ) := join sb9_30 sb9_31
+private theorem sb10_16 : treeSum (smallTerm 30110134441897) 10 16385 = (-18873092737 : ℤ) := join sb9_32 sb9_33
+private theorem sb10_17 : treeSum (smallTerm 30110134441897) 10 17409 = (27890132776 : ℤ) := join sb9_34 sb9_35
+private theorem sb10_18 : treeSum (smallTerm 30110134441897) 10 18433 = (-47145204000 : ℤ) := join sb9_36 sb9_37
+private theorem sb10_19 : treeSum (smallTerm 30110134441897) 10 19457 = (19311610307 : ℤ) := join sb9_38 sb9_39
+private theorem sb10_20 : treeSum (smallTerm 30110134441897) 10 20481 = (-3991511343 : ℤ) := join sb9_40 sb9_41
+private theorem sb10_21 : treeSum (smallTerm 30110134441897) 10 21505 = (29238641137 : ℤ) := join sb9_42 sb9_43
+private theorem sb10_22 : treeSum (smallTerm 30110134441897) 10 22529 = (-4708839431 : ℤ) := join sb9_44 sb9_45
+private theorem sb10_23 : treeSum (smallTerm 30110134441897) 10 23553 = (31330532067 : ℤ) := join sb9_46 sb9_47
+private theorem sb10_24 : treeSum (smallTerm 30110134441897) 10 24577 = (-23080347676 : ℤ) := join sb9_48 sb9_49
+private theorem sb10_25 : treeSum (smallTerm 30110134441897) 10 25601 = (-1727232801 : ℤ) := join sb9_50 sb9_51
+private theorem sb10_26 : treeSum (smallTerm 30110134441897) 10 26625 = (-10311128138 : ℤ) := join sb9_52 sb9_53
+private theorem sb10_27 : treeSum (smallTerm 30110134441897) 10 27649 = (18114271309 : ℤ) := join sb9_54 sb9_55
+private theorem sb10_28 : treeSum (smallTerm 30110134441897) 10 28673 = (-11382626191 : ℤ) := join sb9_56 sb9_57
+private theorem sb10_29 : treeSum (smallTerm 30110134441897) 10 29697 = (-2194726510 : ℤ) := join sb9_58 sb9_59
+private theorem sb10_30 : treeSum (smallTerm 30110134441897) 10 30721 = (1337377569 : ℤ) := join sb9_60 sb9_61
+private theorem sb10_31 : treeSum (smallTerm 30110134441897) 10 31745 = (10139140323 : ℤ) := join sb9_62 sb9_63
+private theorem sb11_0 : treeSum (smallTerm 30110134441897) 11 1 = (15222243050 : ℤ) := join sb10_0 sb10_1
+private theorem sb11_1 : treeSum (smallTerm 30110134441897) 11 2049 = (67150428056 : ℤ) := join sb10_2 sb10_3
+private theorem sb11_2 : treeSum (smallTerm 30110134441897) 11 4097 = (42826109231 : ℤ) := join sb10_4 sb10_5
+private theorem sb11_3 : treeSum (smallTerm 30110134441897) 11 6145 = (29866658975 : ℤ) := join sb10_6 sb10_7
+private theorem sb11_4 : treeSum (smallTerm 30110134441897) 11 8193 = (26052929945 : ℤ) := join sb10_8 sb10_9
+private theorem sb11_5 : treeSum (smallTerm 30110134441897) 11 10241 = (6432450605 : ℤ) := join sb10_10 sb10_11
+private theorem sb11_6 : treeSum (smallTerm 30110134441897) 11 12289 = (10386025127 : ℤ) := join sb10_12 sb10_13
+private theorem sb11_7 : treeSum (smallTerm 30110134441897) 11 14337 = (26449564821 : ℤ) := join sb10_14 sb10_15
+private theorem sb11_8 : treeSum (smallTerm 30110134441897) 11 16385 = (9017040039 : ℤ) := join sb10_16 sb10_17
+private theorem sb11_9 : treeSum (smallTerm 30110134441897) 11 18433 = (-27833593693 : ℤ) := join sb10_18 sb10_19
+private theorem sb11_10 : treeSum (smallTerm 30110134441897) 11 20481 = (25247129794 : ℤ) := join sb10_20 sb10_21
+private theorem sb11_11 : treeSum (smallTerm 30110134441897) 11 22529 = (26621692636 : ℤ) := join sb10_22 sb10_23
+private theorem sb11_12 : treeSum (smallTerm 30110134441897) 11 24577 = (-24807580477 : ℤ) := join sb10_24 sb10_25
+private theorem sb11_13 : treeSum (smallTerm 30110134441897) 11 26625 = (7803143171 : ℤ) := join sb10_26 sb10_27
+private theorem sb11_14 : treeSum (smallTerm 30110134441897) 11 28673 = (-13577352701 : ℤ) := join sb10_28 sb10_29
+private theorem sb11_15 : treeSum (smallTerm 30110134441897) 11 30721 = (11476517892 : ℤ) := join sb10_30 sb10_31
+private theorem sb12_0 : treeSum (smallTerm 30110134441897) 12 1 = (82372671106 : ℤ) := join sb11_0 sb11_1
+private theorem sb12_1 : treeSum (smallTerm 30110134441897) 12 4097 = (72692768206 : ℤ) := join sb11_2 sb11_3
+private theorem sb12_2 : treeSum (smallTerm 30110134441897) 12 8193 = (32485380550 : ℤ) := join sb11_4 sb11_5
+private theorem sb12_3 : treeSum (smallTerm 30110134441897) 12 12289 = (36835589948 : ℤ) := join sb11_6 sb11_7
+private theorem sb12_4 : treeSum (smallTerm 30110134441897) 12 16385 = (-18816553654 : ℤ) := join sb11_8 sb11_9
+private theorem sb12_5 : treeSum (smallTerm 30110134441897) 12 20481 = (51868822430 : ℤ) := join sb11_10 sb11_11
+private theorem sb12_6 : treeSum (smallTerm 30110134441897) 12 24577 = (-17004437306 : ℤ) := join sb11_12 sb11_13
+private theorem sb12_7 : treeSum (smallTerm 30110134441897) 12 28673 = (-2100834809 : ℤ) := join sb11_14 sb11_15
+private theorem sb13_0 : treeSum (smallTerm 30110134441897) 13 1 = (155065439312 : ℤ) := join sb12_0 sb12_1
+private theorem sb13_1 : treeSum (smallTerm 30110134441897) 13 8193 = (69320970498 : ℤ) := join sb12_2 sb12_3
+private theorem sb13_2 : treeSum (smallTerm 30110134441897) 13 16385 = (33052268776 : ℤ) := join sb12_4 sb12_5
+private theorem sb13_3 : treeSum (smallTerm 30110134441897) 13 24577 = (-19105272115 : ℤ) := join sb12_6 sb12_7
+private theorem sb14_0 : treeSum (smallTerm 30110134441897) 14 1 = (224386409810 : ℤ) := join sb13_0 sb13_1
+private theorem sb14_1 : treeSum (smallTerm 30110134441897) 14 16385 = (13946996661 : ℤ) := join sb13_2 sb13_3
+private theorem sb15_0 : treeSum (smallTerm 30110134441897) 15 1 = (238333406471 : ℤ) := join sb14_0 sb14_1
+
+theorem smallLeaves_b : (∑ p ∈ smallPrimes, leafRow 30110134441897 32768 p) = 238333406471 :=
+  (smallTree _).symm.trans sb15_0
+
+end
+end PrimeResidues
+
+namespace PrimeResidues
+open Finset ArithmeticFunction
+
+noncomputable def lowLeaves (x y : ℕ) (small : Finset ℕ) : ℤ :=
+  let ds := (Icc 1 y).filter Squarefree
+  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
+  let cut := es.filter (fun e => ¬ e.1*e.2 ≤ y)
+  ∑ e ∈ cut.filter (fun e => e.2 ∈ small),
+    -moebius e.1 * (sifted (x/(e.1*e.2)) (e.2-1) : ℤ)
+
+theorem low_eq_rows (x y : ℕ) (small : Finset ℕ) :
+    lowLeaves x y small = ∑ p ∈ small, leafRow x y p := by
+  have cut := leaves_rows x y small
+  let ds := (Icc 1 y).filter Squarefree
+  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
+  let crossed := es.filter (fun e => ¬ e.1*e.2 ≤ y)
+  let w (e : Sigma (fun _ : ℕ => ℕ)) : ℤ :=
+    -moebius e.1 * (sifted (x/(e.1*e.2)) (e.2-1) : ℤ)
+  have part := Finset.sum_filter_add_sum_filter_not crossed (fun e => e.2 ∈ small) w
+  have h : lowLeaves x y small + remainingLeaves x y small = leaves x y := by
+    simpa only [lowLeaves,remainingLeaves,leaves,crossed,es,ds,w,Finset.filter_filter] using part
+  omega
+
+end PrimeResidues
+
 theorem OMA.solution : OMA.R_OeisA247824_conjecture_2_R2_H4_R2_H2_R1.H1 := by
-  exact ⟨PrimeResidues.ordinary_a, PrimeResidues.ordinary_b, PrimeResidues.Windows.pi32768,
-    PrimeResidues.Windows.sqrt_a, PrimeResidues.Windows.sqrt_b⟩
+  refine ⟨?_,?_, PrimeResidues.Windows.pi32768, PrimeResidues.Windows.sqrt_a, PrimeResidues.Windows.sqrt_b⟩
+  · change PrimeResidues.ordinary 11092009835083 32768 + PrimeResidues.lowLeaves 11092009835083 32768
+        PrimeResidues.smallPrimes = 98015844350
+    exact (congrArg₂ (·+·) PrimeResidues.ordinary_a
+      ((PrimeResidues.low_eq_rows _ _ _).trans PrimeResidues.smallLeaves_a)).trans (by decide)
+  · change PrimeResidues.ordinary 30110134441897 32768 + PrimeResidues.lowLeaves 30110134441897 32768
+        PrimeResidues.smallPrimes = 266071730008
+    exact (congrArg₂ (·+·) PrimeResidues.ordinary_b
+      ((PrimeResidues.low_eq_rows _ _ _).trans PrimeResidues.smallLeaves_b)).trans (by decide)

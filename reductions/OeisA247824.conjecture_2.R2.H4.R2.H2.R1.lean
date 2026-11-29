@@ -5,7 +5,7 @@ import Mathlib.Algebra.BigOperators.Intervals
 
 /-! A common cutoff of 32768 reduces both large prime-count residues in A247824
 to finite sums over small arguments. The first step evaluates both ordinary
-Möbius sums and the three boundary ranks. The next two are the signed special
+Möbius sums, the special leaves for sieving primes through 23, and the three boundary ranks. The next two are the signed special
 leaves for each endpoint. The final step sums prime ranks over the two sets of
 semiprime quotients. The Meissel and special-leaf identities adapt work by
 @physbuzz and @Medrov, crediting Daniel Veljjanoski and @rleshner. -/
@@ -439,45 +439,55 @@ private theorem rank_identity {x y z : ℕ} (hy : 0<y) (hyx : y≤x) (hyz : y≤
   omega
 
 private theorem finish_a (c r : ℕ) (w : ℤ)
-    (h : (c : ℤ) = 10218279063 + w + (3512 : ℕ) - 1 - (r : ℤ) +
+    (h : (c : ℤ) = 98015844350 + w + (3512 : ℕ) - 1 - (r : ℤ) +
       ((238935 : ℕ).choose 2 : ℕ) - ((3512 : ℕ).choose 2 : ℕ))
-    (hw : w % 9 = 3) (hr : r % 9 = 2) : c % 9 = 7 := by
+    (hw : w % 9 = 4) (hr : r % 9 = 2) : c % 9 = 7 := by
   norm_num [Nat.choose_two_right] at h
   omega
 
 private theorem finish_b (c r : ℕ) (w : ℤ)
-    (h : (c : ℤ) = 27738323537 + w + (3512 : ℕ) - 1 - (r : ℤ) +
+    (h : (c : ℤ) = 266071730008 + w + (3512 : ℕ) - 1 - (r : ℤ) +
       ((379974 : ℕ).choose 2 : ℕ) - ((3512 : ℕ).choose 2 : ℕ))
-    (hw : w % 5 = 2) (hr : r % 5 = 2) : c % 5 = 3 := by
+    (hw : w % 5 = 1) (hr : r % 5 = 2) : c % 5 = 3 := by
   norm_num [Nat.choose_two_right] at h
   omega
 
-/-- Ordinary Möbius sums and the ranks at the cutoff and both square roots. -/
+/-- The nine sieving primes through 23, the ordinary leaves, and the cutoff and square-root ranks. -/
 def H1 : Prop :=
-  let base (x : ℕ) : ℤ := ∑ d ∈ (Icc 1 32768).filter Squarefree, moebius d * ((x/d : ℕ) : ℤ)
-  base 11092009835083 = 10218279063 ∧ base 30110134441897 = 27738323537 ∧
+  let small : Finset ℕ := {2,3,5,7,11,13,17,19,23}
+  let sift (t b : ℕ) := ((Icc 1 t).filter (fun n => ∀ q ∈ Nat.primesLE b, ¬q ∣ n)).card
+  let ds := (Icc 1 32768).filter Squarefree
+  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then 32768 else d.minFac-1))
+  let cut := es.filter (fun e => ¬ e.1*e.2 ≤ 32768)
+  let w (x : ℕ) (e : Sigma (fun _ : ℕ => ℕ)) : ℤ :=
+    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)
+  let base (x : ℕ) : ℤ := (∑ d ∈ ds, moebius d * ((x/d : ℕ) : ℤ)) +
+    ∑ e ∈ cut.filter (fun e => e.2 ∈ small), w x e
+  base 11092009835083 = 98015844350 ∧ base 30110134441897 = 266071730008 ∧
     Nat.primeCounting 32768 = 3512 ∧ Nat.primeCounting 3330466 = 238935 ∧
     Nat.primeCounting 5487270 = 379974
 
-/-- Signed special leaves at the smaller endpoint. -/
+/-- Special leaves with sieving prime above 23 at the smaller endpoint. -/
 def H2 : Prop :=
-  let x := 11092009835083
-  let y := 32768
+  let small : Finset ℕ := {2,3,5,7,11,13,17,19,23}
   let sift (t b : ℕ) := ((Icc 1 t).filter (fun n => ∀ q ∈ Nat.primesLE b, ¬q ∣ n)).card
-  let ds := (Icc 1 y).filter Squarefree
-  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
-  (∑ e ∈ es.filter (fun e => ¬e.1*e.2 ≤ y),
-    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)) % 9 = 3
+  let ds := (Icc 1 32768).filter Squarefree
+  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then 32768 else d.minFac-1))
+  let cut := es.filter (fun e => ¬ e.1*e.2 ≤ 32768)
+  let w (x : ℕ) (e : Sigma (fun _ : ℕ => ℕ)) : ℤ :=
+    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)
+  (∑ e ∈ cut.filter (fun e => e.2 ∉ small), w 11092009835083 e) % 9 = 4
 
-/-- Signed special leaves at the larger endpoint. -/
+/-- Special leaves with sieving prime above 23 at the larger endpoint. -/
 def H3 : Prop :=
-  let x := 30110134441897
-  let y := 32768
+  let small : Finset ℕ := {2,3,5,7,11,13,17,19,23}
   let sift (t b : ℕ) := ((Icc 1 t).filter (fun n => ∀ q ∈ Nat.primesLE b, ¬q ∣ n)).card
-  let ds := (Icc 1 y).filter Squarefree
-  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
-  (∑ e ∈ es.filter (fun e => ¬e.1*e.2 ≤ y),
-    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)) % 5 = 2
+  let ds := (Icc 1 32768).filter Squarefree
+  let es := ds.sigma (fun d => Nat.primesLE (if d=1 then 32768 else d.minFac-1))
+  let cut := es.filter (fun e => ¬ e.1*e.2 ≤ 32768)
+  let w (x : ℕ) (e : Sigma (fun _ : ℕ => ℕ)) : ℤ :=
+    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)
+  (∑ e ∈ cut.filter (fun e => e.2 ∉ small), w 30110134441897 e) % 5 = 1
 
 /-- The upper endpoint of each prime-pair interval, summed over the smaller factor. -/
 def H4 : Prop :=
@@ -485,7 +495,7 @@ def H4 : Prop :=
   ranks 11092009835083 3330466 % 9 = 2 ∧ ranks 30110134441897 5487270 % 5 = 2
 
 theorem main : H1 → H2 → H3 → H4 → OMA.R_OeisA247824_conjecture_2_R2_H4_R2.H2 := by
-  rintro ⟨baseA,baseB,cut,sqrtA,sqrtB⟩ specialA specialB ⟨rankA,rankB⟩
+  rintro ⟨baseA,baseB,cutCount,sqrtA,sqrtB⟩ specialA specialB ⟨rankA,rankB⟩
   let sift (t b : ℕ) := ((Icc 1 t).filter (fun n => ∀ q ∈ Nat.primesLE b, ¬q ∣ n)).card
   let ds (y : ℕ) := (Icc 1 y).filter Squarefree
   let es (y : ℕ) := (ds y).sigma (fun d => Nat.primesLE (if d=1 then y else d.minFac-1))
@@ -493,22 +503,30 @@ theorem main : H1 → H2 → H3 → H4 → OMA.R_OeisA247824_conjecture_2_R2_H4_
   let special (x y : ℕ) : ℤ := ∑ e ∈ (es y).filter (fun e => ¬e.1*e.2 ≤ y),
     -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)
   let ranks (x y z : ℕ) := ∑ q ∈ (Nat.primesLE z).filter (y < ·), Nat.primeCounting (x/q)
-  change ordinary 11092009835083 32768 = 10218279063 at baseA
-  change ordinary 30110134441897 32768 = 27738323537 at baseB
+  let small : Finset ℕ := {2,3,5,7,11,13,17,19,23}
+  let cut := (es 32768).filter (fun e => ¬ e.1*e.2 ≤ 32768)
+  let w (x : ℕ) (e : Sigma (fun _ : ℕ => ℕ)) : ℤ :=
+    -moebius e.1 * (sift (x/(e.1*e.2)) (e.2-1) : ℤ)
+  let low (x : ℕ) := ∑ e ∈ cut.filter (fun e => e.2 ∈ small), w x e
+  let tail (x : ℕ) := ∑ e ∈ cut.filter (fun e => e.2 ∉ small), w x e
+  have part (x : ℕ) : special x 32768 = low x + tail x :=
+    (Finset.sum_filter_add_sum_filter_not cut (fun e => e.2 ∈ small) (w x)).symm
+  change ordinary 11092009835083 32768 + low 11092009835083 = 98015844350 at baseA
+  change ordinary 30110134441897 32768 + low 30110134441897 = 266071730008 at baseB
   constructor
   · have h : (Nat.primeCounting 11092009835083 : ℤ) =
         ordinary 11092009835083 32768 + special 11092009835083 32768 + (Nat.primeCounting 32768 : ℤ)
           - 1 - (ranks 11092009835083 32768 3330466 : ℤ) + ((Nat.primeCounting 3330466).choose 2 : ℕ)
           - ((Nat.primeCounting 32768).choose 2 : ℕ) :=
         rank_identity (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    rw [baseA,cut,sqrtA] at h
+    rw [part, ← add_assoc (ordinary 11092009835083 32768), baseA,cutCount,sqrtA] at h
     exact finish_a _ _ _ h specialA rankA
   · have h : (Nat.primeCounting 30110134441897 : ℤ) =
         ordinary 30110134441897 32768 + special 30110134441897 32768 + (Nat.primeCounting 32768 : ℤ)
           - 1 - (ranks 30110134441897 32768 5487270 : ℤ) + ((Nat.primeCounting 5487270).choose 2 : ℕ)
           - ((Nat.primeCounting 32768).choose 2 : ℕ) :=
         rank_identity (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    rw [baseB,cut,sqrtB] at h
+    rw [part, ← add_assoc (ordinary 30110134441897 32768), baseB,cutCount,sqrtB] at h
     exact finish_b _ _ _ h specialB rankB
 
 end OMA.R_OeisA247824_conjecture_2_R2_H4_R2_H2_R1
