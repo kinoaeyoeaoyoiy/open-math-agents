@@ -1,1108 +1,3517 @@
 import OMAReductions.R_OeisA247824_conjecture_2_R2_H4_R1_H1_R1
 import Mathlib
 
-/-! An exact count of the primes up to 590,237,761. Each packed sieve window
-certifies its contribution to the rank at the next boundary.
-The window sieve and population count are adapted from Neal Patel's
-A262995Refutation.lean at e0c9810910fd2faa896326257d0a7b95216756cc and the
-A262999 adaptation in the Open Math Agents repository.
-  MIT License
+/-!
+# A certified value of the prime-counting function at 590237761
 
-  Copyright (c) 2026 Neal Patel
+The two rank tables store one cumulative count per 512 wheel positions. The intervening
+counts follow from a population count of the block's flags.
 
-  Permission is hereby granted, free of charge, to any person obtaining a copy
-  of this software and associated documentation files (the 'Software'), to deal
-  in the Software without restriction, including without limitation the rights
-  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-  copies of the Software, and to permit persons to whom the Software is
-  furnished to do so, subject to the following conditions:
-
-  The above copyright notice and this permission notice shall be included in all
-  copies or substantial portions of the Software.
-
-  THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-  SOFTWARE.
-
+The finite tables follow by induction. A single proof covers all
+Legendre rows, and complete periods of 30,030 count integers surviving
+the first six sieve primes. A square-cutoff form of Legendre's recurrence and a Meissel
+semiprime correction reduce the numerical calculation to checked rows.
+The Meissel identity comes from Physbuzz's published reduction for A247824.
+The Legendre recursion adapts Daniel Veljjanoski's Palomar proof as formalized
+by rleshner in OeisA100475.conjecture (Apache-2.0).
+Palomar source: https://github.com/veljjanoski/oeis100475-palomar/tree/0968200356e449a24a023264821d4ea966091cf0
+Reference: https://github.com/GuillaumeBAUD-coder/open-math-agents/pull/9315
 -/
 
-namespace A247824Rank590
-/- ## Bitmask of the multiples of `d` -/
+/- Certified wheel indices for counting primes using the eight reduced classes modulo thirty. -/
+namespace RankCheckpoint590
 
-/-- `m ||| (m <<< s)`. -/
-def dbl (s m : ℕ) : ℕ := m ||| (m <<< s)
+/-- Count marked positions in a 512-bit block, summing 16-bit lanes. -/
+private def pop (x : ℕ) : ℕ :=
+  let a := x - ((x >>> 1) &&& 0x55555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555)
+  let pairs := 0x33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333
+  let b := (a &&& pairs) + ((a >>> 2) &&& pairs)
+  let c := (b + (b >>> 4)) &&& 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
+  let bytes := 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff
+  let d := (c &&& bytes) + ((c >>> 8) &&& bytes)
+  ((d * 0x00010001000100010001000100010001000100010001000100010001000100010001000100010001000100010001000100010001000100010001000100010001) >>> 496) % 65536
 
-/-- The bitmask of the multiples of `d` below `d * 2 ^ t`, built by doubling. -/
-def multMask (d : ℕ) : ℕ → ℕ
-  | 0 => 1
-  | t + 1 => dbl (d * 2 ^ t) (multMask d t)
+/-- Each block stores its starting rank followed in significance by 512 flag bits. -/
+def lookup (packet index len : ℕ) : ℕ :=
+  let cell := (packet >>> (528*((index%2048)/512))) % (2^528)
+  (cell >>> 512) + pop (cell % (2^len))
 
-theorem testBit_multMask {d : ℕ} (hd : 0 < d) (t i : ℕ) :
-    (multMask d t).testBit i = true ↔ d ∣ i ∧ i < d * 2 ^ t := by
-  induction t generalizing i with
-  | zero =>
-    rw [multMask, Nat.testBit_one_eq_true_iff_self_eq_zero, pow_zero, mul_one]
-    constructor
-    · rintro rfl
-      exact ⟨dvd_zero d, hd⟩
-    · rintro ⟨hdvd, hlt⟩
-      exact Nat.eq_zero_of_dvd_of_lt hdvd hlt
-  | succ t ih =>
-    rw [multMask, dbl, Nat.testBit_lor, Nat.testBit_shiftLeft, Bool.or_eq_true,
-      Bool.and_eq_true, decide_eq_true_iff, ih, ih]
-    have hs : d ∣ d * 2 ^ t := dvd_mul_right d _
-    have hpow : d * 2 ^ (t + 1) = d * 2 ^ t + d * 2 ^ t := by ring
-    rw [hpow]
-    constructor
-    · rintro (⟨hdvd, hlt⟩ | ⟨hle, hdvd, hlt⟩)
-      · exact ⟨hdvd, by omega⟩
-      · refine ⟨?_, by omega⟩
-        have h := Nat.dvd_add hdvd hs
-        rwa [Nat.sub_add_cancel hle] at h
-    · rintro ⟨hdvd, hlt⟩
-      by_cases hle : d * 2 ^ t ≤ i
-      · right
-        exact ⟨hle, Nat.dvd_sub hdvd hs, by omega⟩
-      · left
-        exact ⟨hdvd, by omega⟩
+end RankCheckpoint590
 
-/-- The bits of `B` not in `M`. -/
-def clear (B M : ℕ) : ℕ := B ^^^ (B &&& M)
+namespace WheelTableA590
 
-theorem testBit_clear (B M i : ℕ) :
-    (clear B M).testBit i = (B.testBit i && !M.testBit i) := by
-  rw [clear, Nat.testBit_xor, Nat.testBit_land]
-  cases B.testBit i <;> cases M.testBit i <;> rfl
+def index (n : ℕ) : ℕ := 8*(n/30) + ((703383147439395582067753010374709520 : ℕ) >>> (4*(n%30)))%16
 
-/- ## A windowed sieve of Eratosthenes on bitmasks -/
+def number (i : ℕ) : ℕ := 30*(i/8) + ((1021784272097 : ℕ) >>> (5*(i%8)))%32
 
-/-- The number of doublings after which `d * 2 ^ t` exceeds `S`. -/
-def tB (S d : ℕ) : ℕ := Nat.log2 (S / d) + 1
-
-theorem lt_mul_two_pow_tB {S d : ℕ} (hd : 0 < d) : S < d * 2 ^ tB S d := by
-  have h1 : S / d < 2 ^ tB S d := Nat.lt_log2_self
-  have h2 : S < d * (S / d + 1) := Nat.lt_mul_div_succ S hd
-  calc S < d * (S / d + 1) := h2
-    _ ≤ d * 2 ^ tB S d := Nat.mul_le_mul_left d h1
-
-/-- The least multiple of `d` that is at least `max lo (2 * d)`. -/
-def firstMult (lo d : ℕ) : ℕ := (max lo (2 * d) + d - 1) / d * d
-
-theorem dvd_firstMult (lo d : ℕ) : d ∣ firstMult lo d := Dvd.intro_left _ rfl
-
-theorem le_firstMult {lo d : ℕ} (hd : 0 < d) : max lo (2 * d) ≤ firstMult lo d := by
-  set m := max lo (2 * d)
-  have hdm := Nat.div_add_mod (m + d - 1) d
-  have hmod := Nat.mod_lt (m + d - 1) hd
-  rw [firstMult, Nat.mul_comm]
-  set q := (m + d - 1) / d
-  set r := (m + d - 1) % d
+theorem shift_index (q r : ℕ) : index (30*q+r) = 8*q+index r := by
+  unfold index
+  rw [Nat.mul_add_div (by decide : 0<30),Nat.mul_add_mod]
   omega
 
-theorem firstMult_le {lo d x : ℕ} (hd : 0 < d) (hdx : d ∣ x) (hx : max lo (2 * d) ≤ x) :
-    firstMult lo d ≤ x := by
-  obtain ⟨y, rfl⟩ := hdx
-  rw [firstMult, Nat.mul_comm d y]
-  apply Nat.mul_le_mul_right
-  · rw [Nat.div_le_iff_le_mul_add_pred hd]
-    set m := max lo (2 * d)
-    set z := d * y
-    omega
-
-/-- One sieve step on the window `[lo, lo + S)`: clear the multiples `x` of `d` with
-`2 * d ≤ x`. -/
-def stepW (lo S d B : ℕ) : ℕ := clear B (multMask d (tB S d) <<< (firstMult lo d - lo))
-
-theorem testBit_stepW {lo S d B i : ℕ} (hd : 0 < d) (hi : i < S) :
-    (stepW lo S d B).testBit i = true ↔
-      B.testBit i = true ∧ ¬ (2 * d ≤ lo + i ∧ d ∣ lo + i) := by
-  rw [stepW, testBit_clear, Bool.and_eq_true, Bool.not_eq_true', Nat.testBit_shiftLeft,
-    Bool.and_eq_false_iff, decide_eq_false_iff_not, Bool.eq_false_iff, ne_eq,
-    testBit_multMask hd]
-  have hc := le_firstMult (lo := lo) hd
-  have hcd := dvd_firstMult lo d
-  have hS := lt_mul_two_pow_tB (S := S) hd
-  rw [max_le_iff] at hc
-  apply and_congr_right
-  intro _
-  constructor
-  · rintro (hlt | hnot) ⟨h2d, hdvd⟩
-    · have hle := firstMult_le (lo := lo) hd hdvd (max_le_iff.mpr ⟨by omega, h2d⟩)
-      omega
-    · apply hnot
-      have hle := firstMult_le (lo := lo) hd hdvd (max_le_iff.mpr ⟨by omega, h2d⟩)
-      refine ⟨?_, by omega⟩
-      have h := Nat.dvd_sub hdvd hcd
-      rwa [show lo + i - firstMult lo d = i - (firstMult lo d - lo) by omega] at h
-  · intro hnot
-    by_cases hlt : i < firstMult lo d - lo
-    · left; omega
-    · right
-      rintro ⟨hdvd, _⟩
-      apply hnot
-      refine ⟨by omega, ?_⟩
-      have h := Nat.dvd_add hdvd hcd
-      rwa [show i - (firstMult lo d - lo) + firstMult lo d = lo + i by omega] at h
-
-/-- The window `[lo, lo + S)` with the integers below `2` removed. -/
-def initW (lo S : ℕ) : ℕ := (2 ^ S - 1) ^^^ (2 ^ (2 - lo) - 1)
-
-theorem testBit_initW {lo S i : ℕ} (hi : i < S) :
-    (initW lo S).testBit i = true ↔ 2 ≤ lo + i := by
-  rw [initW, Nat.testBit_xor, Nat.testBit_two_pow_sub_one, Nat.testBit_two_pow_sub_one,
-    decide_eq_true hi, Bool.true_xor, Bool.not_eq_true', decide_eq_false_iff_not]
+theorem shift_number (q j : ℕ) : number (8*q+j) = 30*q+number j := by
+  unfold number
+  rw [Nat.mul_add_div (by decide : 0<8),Nat.mul_add_mod]
   omega
 
-/-- The sieve of the window `[lo, lo + S)` by the list `ds`: bit `i` stands for `lo + i`. -/
-def sieveW (lo S : ℕ) (ds : List ℕ) : ℕ := ds.foldl (fun B d => stepW lo S d B) (initW lo S)
-
-theorem testBit_foldl_stepW {lo S i : ℕ} (hi : i < S) (ds : List ℕ) (hds : ∀ d ∈ ds, 0 < d) :
-    ∀ B : ℕ, (ds.foldl (fun B d => stepW lo S d B) B).testBit i = true ↔
-      B.testBit i = true ∧ ∀ d ∈ ds, ¬ (2 * d ≤ lo + i ∧ d ∣ lo + i) := by
-  induction ds with
-  | nil => intro B; simp
-  | cons d ds ih =>
-    intro B
-    rw [List.foldl_cons, ih (fun e he => hds e (List.mem_cons_of_mem d he)),
-      testBit_stepW (hds d List.mem_cons_self) hi, List.forall_mem_cons, and_assoc]
-
-theorem testBit_sieveW {lo S i : ℕ} (hi : i < S) (ds : List ℕ) (hds : ∀ d ∈ ds, 0 < d) :
-    (sieveW lo S ds).testBit i = true ↔
-      2 ≤ lo + i ∧ ∀ d ∈ ds, ¬ (2 * d ≤ lo + i ∧ d ∣ lo + i) := by
-  rw [sieveW, testBit_foldl_stepW hi ds hds, testBit_initW hi]
-
-theorem sieve_cond_iff_prime {N x : ℕ} (hx : x < N) (ds : List ℕ)
-    (hall : ∀ p : ℕ, p.Prime → p * p < N → p ∈ ds) (hds : ∀ d ∈ ds, 2 ≤ d) :
-    (2 ≤ x ∧ ∀ d ∈ ds, ¬ (2 * d ≤ x ∧ d ∣ x)) ↔ x.Prime := by
-  constructor
-  · rintro ⟨h2, hnone⟩
-    by_contra hnp
-    have hx1 : x ≠ 1 := by omega
-    have hq := Nat.minFac_prime hx1
-    have hsq : x.minFac ^ 2 ≤ x := Nat.minFac_sq_le_self (by omega) hnp
-    have hmem : x.minFac ∈ ds := hall _ hq (by nlinarith)
-    apply hnone _ hmem
-    refine ⟨?_, Nat.minFac_dvd x⟩
-    obtain ⟨y, hy⟩ := Nat.minFac_dvd x
-    have hy2 : 2 ≤ y := by
-      by_contra hy2
-      interval_cases y
-      · omega
-      · rw [mul_one] at hy
-        exact hnp (hy ▸ hq)
-    nlinarith
-  · intro hp
-    refine ⟨hp.two_le, ?_⟩
-    rintro d hd ⟨h2d, hdvd⟩
-    rcases hp.eq_one_or_self_of_dvd d hdvd with h1 | hself
-    · have := hds d hd
+theorem wheel_step (n : ℕ) :
+    (index (n+1) = index n ∧ (2 ∣ n+1 ∨ 3 ∣ n+1 ∨ 5 ∣ n+1)) ∨
+    (index (n+1) = index n+1 ∧ number (index n) = n+1) := by
+  have tab : ∀ r : Fin 30,
+      (index (r.1+1) = index r.1 ∧ (2 ∣ r.1+1 ∨ 3 ∣ r.1+1 ∨ 5 ∣ r.1+1)) ∨
+      (index (r.1+1) = index r.1+1 ∧ number (index r.1) = r.1+1) := by decide +kernel
+  let q := n/30
+  let r := n%30
+  have split : n = 30*q+r := (Nat.div_add_mod n 30).symm
+  have next : n+1 = 30*q+(r+1) := by omega
+  rcases tab ⟨r,Nat.mod_lt _ (by decide)⟩ with ⟨eq,hd⟩ | ⟨eq,hn⟩
+  · left
+    constructor
+    · rw [next,split,shift_index,shift_index,eq]
+    · rw [next]
+      rcases hd with h|h|h
+      · exact Or.inl (dvd_add (dvd_mul_of_dvd_left (by decide : 2 ∣ 30) q) h)
+      · exact Or.inr (Or.inl (dvd_add (dvd_mul_of_dvd_left (by decide : 3 ∣ 30) q) h))
+      · exact Or.inr (Or.inr (dvd_add (dvd_mul_of_dvd_left (by decide : 5 ∣ 30) q) h))
+  · change index (r+1) = index r+1 at eq
+    change number (index r) = r+1 at hn
+    right
+    constructor
+    · rw [next,split,shift_index,shift_index,eq]
       omega
-    · have := hp.two_le
-      omega
+    · rw [next,split,shift_index,shift_number,hn]
 
-/- ## Population count by SWAR -/
+theorem skips_composite {n : ℕ} (large : 5 < n) (d : 2 ∣ n ∨ 3 ∣ n ∨ 5 ∣ n) : ¬ n.Prime := by
+  intro h
+  rcases d with hd|hd|hd
+  all_goals rcases (Nat.dvd_prime h).mp hd with e|e <;> omega
 
-/-- The sum of the first `L` base-`2 ^ w` digits of `x`. -/
-def dsum (w : ℕ) : ℕ → ℕ → ℕ
-  | 0, _ => 0
-  | L + 1, x => x % 2 ^ w + dsum w L (x / 2 ^ w)
-
-/-- `(q ^ L - 1) / (q - 1) = 1 + q + ... + q ^ (L - 1)`. -/
-theorem geo_succ {q : ℕ} (hq : 2 ≤ q) (L : ℕ) :
-    (q ^ (L + 1) - 1) / (q - 1) = q * ((q ^ L - 1) / (q - 1)) + 1 := by
-  obtain ⟨s, hs⟩ : q - 1 ∣ q ^ L - 1 := by simpa only [one_pow] using Nat.sub_dvd_pow_sub_pow q 1 L
-  have h1 : 1 ≤ q ^ L := Nat.one_le_pow _ _ (by omega)
-  have h2 : 1 ≤ q ^ (L + 1) := Nat.one_le_pow _ _ (by omega)
-  have hpos : 0 < q - 1 := by omega
-  have key : q ^ (L + 1) - 1 = (q - 1) * (q * s + 1) := by
-    zify [h1, h2, (by omega : 1 ≤ q)] at hs ⊢
-    rw [pow_succ]
-    linear_combination (q : ℤ) * hs
-  rw [key, hs, Nat.mul_div_cancel_left _ hpos, Nat.mul_div_cancel_left _ hpos]
-
-/-- The mask selecting the low `w` bits of each of `L` consecutive `2 * w`-bit fields,
-in closed form. -/
-def evenMask (w L : ℕ) : ℕ := (2 ^ w - 1) * (((2 ^ (2 * w)) ^ L - 1) / (2 ^ (2 * w) - 1))
-
-theorem evenMask_succ (w L : ℕ) :
-    evenMask w (L + 1) = 2 ^ (2 * w) * evenMask w L + (2 ^ w - 1) := by
-  have hq : 2 ≤ 2 ^ (2 * w) ∨ w = 0 := by
-    rcases Nat.eq_zero_or_pos w with h | h
-    · exact Or.inr h
-    · left
-      calc 2 = 2 ^ 1 := by norm_num
-        _ ≤ 2 ^ (2 * w) := Nat.pow_le_pow_right (by norm_num) (by omega)
-  rcases hq with hq | rfl
-  · rw [evenMask, evenMask, geo_succ hq]
-    ring
-  · simp [evenMask]
-
-/-- One SWAR step: add adjacent `w`-bit fields into `2 * w`-bit fields. -/
-def swar (w L x : ℕ) : ℕ := (x &&& evenMask w L) + ((x >>> w) &&& evenMask w L)
-
-theorem land_evenMask_succ (w L x : ℕ) :
-    x &&& evenMask w (L + 1) = 2 ^ (2 * w) * ((x / 2 ^ (2 * w)) &&& evenMask w L) + x % 2 ^ w := by
-  have hpow : 2 ^ w ≤ 2 ^ (2 * w) := Nat.pow_le_pow_right (by norm_num) (by omega)
-  have h1 : 2 ^ w - 1 < 2 ^ (2 * w) := by have := Nat.one_le_two_pow (n := w); omega
-  have h2 : x % 2 ^ w < 2 ^ (2 * w) := lt_of_lt_of_le (Nat.mod_lt _ (by positivity)) hpow
-  apply Nat.eq_of_testBit_eq
-  intro j
-  rw [Nat.testBit_land, evenMask_succ, Nat.testBit_two_pow_mul_add _ h1,
-    Nat.testBit_two_pow_mul_add _ h2]
-  split_ifs with hj
-  · rw [Nat.testBit_two_pow_sub_one, Nat.testBit_mod_two_pow, Bool.and_comm]
-  · rw [Nat.testBit_land, Nat.testBit_div_two_pow, Nat.sub_add_cancel (by omega)]
-
-theorem swar_succ (w L x : ℕ) :
-    swar w (L + 1) x =
-      2 ^ (2 * w) * swar w L (x / 2 ^ (2 * w)) + (x % 2 ^ w + x / 2 ^ w % 2 ^ w) := by
-  have hshift : x >>> w / 2 ^ (2 * w) = (x / 2 ^ (2 * w)) >>> w := by
-    rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
-      Nat.div_div_eq_div_mul, Nat.mul_comm]
-  rw [swar, swar, land_evenMask_succ, land_evenMask_succ, hshift, Nat.shiftRight_eq_div_pow x w]
-  ring
-
-theorem dsum_swar {w : ℕ} (hw : 0 < w) (L : ℕ) :
-    ∀ x : ℕ, dsum (2 * w) L (swar w L x) = dsum w (2 * L) x := by
-  induction L with
-  | zero => intro x; rfl
-  | succ L ih =>
-    intro x
-    have hd0 : x % 2 ^ w < 2 ^ w := Nat.mod_lt _ (by positivity)
-    have hd1 : x / 2 ^ w % 2 ^ w < 2 ^ w := Nat.mod_lt _ (by positivity)
-    have hpow : 2 ^ w + 2 ^ w ≤ 2 ^ (2 * w) := by
-      rw [← two_mul, ← pow_succ']
-      exact Nat.pow_le_pow_right (by norm_num) (by omega)
-    have hr : x % 2 ^ w + x / 2 ^ w % 2 ^ w < 2 ^ (2 * w) := by omega
-    have hdiv : x / 2 ^ w / 2 ^ w = x / 2 ^ (2 * w) := by
-      rw [Nat.div_div_eq_div_mul, ← pow_add, two_mul]
-    rw [swar_succ, show 2 * (L + 1) = 2 * L + 1 + 1 by ring, dsum, dsum, dsum,
-      Nat.add_comm (2 ^ (2 * w) * _), Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr,
-      Nat.add_mul_div_left _ _ (by positivity), Nat.div_eq_of_lt hr, zero_add, ih, hdiv, add_assoc]
-
-theorem dsum_swar' {w w2 L L2 : ℕ} (hw : 0 < w) (hw2 : w2 = 2 * w) (hL2 : L2 = 2 * L)
-    (x : ℕ) : dsum w2 L (swar w L x) = dsum w L2 x := by
-  rw [hw2, hL2, dsum_swar hw]
-
-/-- Population count of the low `32768` bits, by fifteen SWAR steps. -/
-def pc (x : ℕ) : ℕ :=
-  swar 16384 1 (swar 8192 2 (swar 4096 4 (swar 2048 8 (swar 1024 16 (swar 512 32
-    (swar 256 64 (swar 128 128 (swar 64 256 (swar 32 512 (swar 16 1024 (swar 8 2048
-      (swar 4 4096 (swar 2 8192 (swar 1 16384 x)))))))))))))) % 2 ^ 32768
-
-theorem pc_eq_dsum (x : ℕ) : pc x = dsum 1 32768 x := by
-  have h : pc x = dsum 32768 1 (swar 16384 1 (swar 8192 2 (swar 4096 4 (swar 2048 8
-      (swar 1024 16 (swar 512 32 (swar 256 64 (swar 128 128 (swar 64 256 (swar 32 512
-        (swar 16 1024 (swar 8 2048 (swar 4 4096 (swar 2 8192 (swar 1 16384 x))))))))))))))) := by
-    rw [pc, dsum, dsum, add_zero]
-  rw [h, dsum_swar' (w := 16384) (w2 := 32768) (L := 1) (L2 := 2) (by norm_num) rfl rfl,
-    dsum_swar' (w := 8192) (w2 := 16384) (L := 2) (L2 := 4) (by norm_num) rfl rfl,
-    dsum_swar' (w := 4096) (w2 := 8192) (L := 4) (L2 := 8) (by norm_num) rfl rfl,
-    dsum_swar' (w := 2048) (w2 := 4096) (L := 8) (L2 := 16) (by norm_num) rfl rfl,
-    dsum_swar' (w := 1024) (w2 := 2048) (L := 16) (L2 := 32) (by norm_num) rfl rfl,
-    dsum_swar' (w := 512) (w2 := 1024) (L := 32) (L2 := 64) (by norm_num) rfl rfl,
-    dsum_swar' (w := 256) (w2 := 512) (L := 64) (L2 := 128) (by norm_num) rfl rfl,
-    dsum_swar' (w := 128) (w2 := 256) (L := 128) (L2 := 256) (by norm_num) rfl rfl,
-    dsum_swar' (w := 64) (w2 := 128) (L := 256) (L2 := 512) (by norm_num) rfl rfl,
-    dsum_swar' (w := 32) (w2 := 64) (L := 512) (L2 := 1024) (by norm_num) rfl rfl,
-    dsum_swar' (w := 16) (w2 := 32) (L := 1024) (L2 := 2048) (by norm_num) rfl rfl,
-    dsum_swar' (w := 8) (w2 := 16) (L := 2048) (L2 := 4096) (by norm_num) rfl rfl,
-    dsum_swar' (w := 4) (w2 := 8) (L := 4096) (L2 := 8192) (by norm_num) rfl rfl,
-    dsum_swar' (w := 2) (w2 := 4) (L := 8192) (L2 := 16384) (by norm_num) rfl rfl,
-    dsum_swar' (w := 1) (w2 := 2) (L := 16384) (L2 := 32768) (by norm_num) rfl rfl]
-
-theorem dsum_one_eq_count (L : ℕ) :
-    ∀ x : ℕ, dsum 1 L x = Nat.count (fun i => x.testBit i = true) L := by
-  induction L with
-  | zero => intro x; rfl
-  | succ L ih =>
-    intro x
-    rw [dsum, Nat.count_succ', ih, pow_one]
-    simp only [Nat.testBit_div_two]
-    rw [Nat.testBit_zero]
-    rcases Nat.mod_two_eq_zero_or_one x with h | h <;> simp [h, add_comm]
-
-theorem count_lt_and {len M : ℕ} (q : ℕ → Prop) [DecidablePred q] (h : len ≤ M) :
-    Nat.count (fun i => i < len ∧ q i) M = Nat.count q len := by
-  induction M, h using Nat.le_induction with
-  | base =>
-    rw [Nat.count_eq_card_filter_range, Nat.count_eq_card_filter_range]
-    congr 1
-    apply Finset.filter_congr
-    intro i hi
-    rw [Finset.mem_range] at hi
-    simp [hi]
-  | succ M hM ih =>
-    rw [Nat.count_succ, ih]
-    simp only [show ¬ M < len by omega, false_and, if_false, add_zero]
-
-/-- The number of set bits of `B` at positions `a, ..., a + len - 1`, for `len ≤ 32768`. -/
-def segCount (B a len : ℕ) : ℕ := pc ((B >>> a) % 2 ^ len)
-
-theorem segCount_eq {len : ℕ} (B a : ℕ) (hlen : len ≤ 32768) :
-    segCount B a len = Nat.count (fun i => B.testBit (a + i) = true) len := by
-  rw [segCount, pc_eq_dsum, dsum_one_eq_count, ← count_lt_and _ hlen]
-  congr 1
-  funext i
-  rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftRight, Bool.and_eq_true, decide_eq_true_iff]
-
-/- ## Certified tables of prime counts -/
-
-theorem count_congr_lt {p q : ℕ → Prop} [DecidablePred p] [DecidablePred q] {n : ℕ}
-    (h : ∀ i < n, p i ↔ q i) : Nat.count p n = Nat.count q n := by
-  rw [Nat.count_eq_card_filter_range, Nat.count_eq_card_filter_range]
-  congr 1
-  apply Finset.filter_congr
-  intro i hi
-  exact h i (Finset.mem_range.mp hi)
+theorem index_bound {n b : ℕ} (h : n ≤ b) : index n < 8*(b/30+2) := by
+  have t : ∀ r : Fin 30, ((703383147439395582067753010374709520 : ℕ) >>> (4*r.val))%16 ≤ 8 := by decide +kernel
+  have a := t ⟨n%30,Nat.mod_lt _ (by decide)⟩
+  change ((703383147439395582067753010374709520 : ℕ) >>> (4*(n%30)))%16 ≤ 8 at a
+  have d : n/30 ≤ b/30 := Nat.div_le_div_right h
+  unfold index
+  omega
 
 
-private def baseTrial (v : ℕ) : ℕ → ℕ → ℕ
-  | 0, m => Nat.minFacAux v m
-  | k+1, m => if v < m*m then v else if m ∣ v then m else baseTrial v k (m+2)
+private def packet (i : ℕ) : ℕ := (if i < 49 then (if i < 24 then (if i < 12 then (if i < 6 then (if i < 3 then (if i < 1 then 0x2f260e119d9b6d2b6344308218d32405aae522434c0a262c757b01689d1784d8c18ada9c22287ce2405618302abcad593d22770494d45aa5a8614089851b7e3556002112e1568bf88056a079c742f3ad40648d1c41e22a6502b96248dea735ca8950119f8246c44cbf10b43307a4c570c944ab202cdcdb50238f12cc383dc8219f6264e01224c58b42aa71c8b5a4d33f3243e88518d99eb813c26c73811a0e3266581d892d287588f9265aefb72468c83e5081a9654ef17c19b717158214f8cbcc8b37ac18c000054bf11453a2b4cb83a13f666e944fd2ef8a154039ff0a3d9554c2ade2dade35656a61e78bd92676aa559dd3bd3d30ce69eeda6eaf31e4fd5f93ddbb67eefdffe else (if i < 2 then 0x635a1aab3e1522a44b5155941180896a816b1474266d7588898f40c0fd888a1336730831c4901c11218e8021d1461b0180d5c788582a4742d9fa08ac312424892d5056a073110366302a4b01b6614e808d83c6ac476e0092ca50a614a84d62d2a8b9356c319653818c126cd91500ec0f60c2e0615a9d8d2182f54f00931a610461a8182049d8bc61a44c88c2722c760421da13859b2104ac2b029c3d300a508e9861b265682818992787024225d4c8ed84446e5c16cb430300a25c31934e34730e982b129e903ca1006c514dc3dcb142e644e1194e3471a2902ac8f81c5680a1cb59861572ae6c338b14873440319e032c8231e685da127105574a88388099a947a44d060391a67 else 0x942b7484c511415c0161a8596b4a171c00e2d050c8b409530c0197c9080613a698cd9364b110a844565866253324449301db2f02e6f1008977014780a82150eaae1087d1483817d0c62a472c280308cf9324441912809c930700d06e0bb5812248c845938db21462d1ccc92c1834c29426c92b304002a54cd032bd37e47c008a48aa32e07bf0c518403e1146428903c80a0805a42c4c525021058098e49076a4626448f309c6b2520cf8291bc083730adc5093211c1328a0cb018b1e120a3d629317a25562c06ff022439c28252c20b750b88570ce409c41063206c478c980b50a0560e57012ca8840a61d0780191567e08150c826b36200ad654be00673ca30ca5111855624559)) else (if i < 4 then 0xc3d5a952b004238a29c30860982146a41a909532438eb84908c28221601d9188881c45009c16123701604484ac5b842d1522145352a53c102605e80848b24268a1a0b81612c29522ec79b2cb618c242e1ca0180b2f000a50c4409b3230686435c3148061aecd9f8078851140c05b0838296320302808f2981148042391b8914542e144d0ac28ca9445083dddc835014462046a0a352d11286981d9228d5442e88092671216cc88a3421c1634248d2692cf1064001da898452e13c015aa029ca1712421c40b60a084872222704a9188823548144410652a16061d12c82900406a851a1197b5528e3471023aae20ec48b5c2033c078e91eb4220891108190d51ca1022e8a89109579 else (if i < 5 then 0xf1943047663443486d26028088a811e1b0012a5510c8c02022c0ac891af329768430890ae3170184851a5208a1206a1ca2819e99312448f94a163544a82996538180e69f30800c84c2ac2c522860514324b021ecac44930a9342e04d1800300025c605f3101326344489b0593030404e496acac18010ca0c2543c220472a44ad18459c00dac2a2d9990a4413512ce4bc11c09333800062c820307446154319473a1482016f9b6c2644aa6026910f995300209658580d14c62c8d991c382206c0ee4203a500a0cef45c2ec1c1b220ccd07e91cf0071849c88c30aaf430c54a001148b010c1853c221ac2144a1d1c2680001e821b9016f3606e2e8c05a928c054270445ada2c14a02 else 0x11f1458300a4e80050c95e009b10131a8508b0994855002a48910eb26462401584378051400a1968928a9160a29c448598174e0288dc974060102d140009fa811ca4113e81e5312936166d48418240017e280704258a73380c10941511740005c1450243222442481990c8a34ac18069a41a5152aed22c04239040a65f583b28a342cc1010849c9ba22404cd08788cbb115a89c0641582a014a717d880e1d122480cb41540212a4f4cf12d1806168b0844aa0a6274e9116480b80032235089a2d920780207400fd100d0470862cc392a083460e442811ad3b424a48aa826816204c505e00560a24e8c594005f2a50e28daa01c6043284e445529094232cec38ca1c836400401f100))) else (if i < 9 then (if i < 7 then 0x14b58130c418eb9c218218204627062818a1b02c068d3099728602615b108ce1821a08925594502620674c9520184006ac014582e2412e4a14413303211c248ac1a81401b2523081c168930ac6448743c4b7d0413c821851a278231c200599016194288c52a9009a44420906102f01e24a0184541a6165064c071010d1e5528e4c2c0273134f8114494738139111382a4a00b3c08664638c382c12314047c3908ec1225ca988500229b20ea3970c003930646141d817c8907244460c8522841a8a05a12820d0129c06c6c3412250b3300e1d8438a8a5284b57008532344c82daa11110813ae4503502180208849341b60196184788e8858aa046a31781210192342d02a09d0b406c else (if i < 8 then 0x177f02c18a6c03414144008d2424034614014a79b0a00508ce1a88a1b3572000949802c242484b1061340a8034aa1dd00698851424028808232458c2c1e43701162016c8620e5c32d2b540014869b242a46a4acc2d949851768001003151512a86044c2a2a04060d934cb81160040b96e18e21a056c641181851842aa0cf4116e2a26601160f5130304a120242ca318119a50c4cc8e492989600e8552d9c4243706a130d15606134204eacba4b114aa0412038b032262149d40980d2108f0e842afad040471515625c2da8a0148510918121417c4100a8bb014212c0c7812468a43206846022d103602a11d10e63867820d1ec1711645284020919290540a20d50249a370684c158 else 0x1a24a00b01a5404212f58801c1162a8c98a0c111106515d83a00a10421018422f005140c9129080a966e054248a32a7548a0810494b29344e60a75a420e0108d113c19763499a440c6c90818b9602a4d049409a946404891518968a41a8448599a0141008404e41038c616804c5434211176209101bb921662a38b718220326a4518188a18c93220486e14e5a14871502113853460144c4202889c0b65324008a80cc061400a8c640350311c08851818d210208b005988e94452ab86b097b221542a5861a3931820531c8603013080864a2a81803d80b4506502850949411828d25508a8165a8051080619704008d5840fa0851a8347948a20250a2804142a4353566841d82659c1)) else (if i < 10 then 0x1cd507184210d1841a210e2655410c42b04808c1e90a0072286580240fe207080888441b504538e0c4b40b19d54080141d9252c222889b8934882060069c002168561c2c6647022591ba9008099255073084642c0e580b1a8204ae93a901c306162045601252b060091414a9c15072c550d00b284602ad0629108a00240154048c70e2181b79e34769a00a10182a94ad38580226405934050062460a138c3d0074202d985920d94342a394d13091042ec14240182992086c4aacb06bf20a0e98210758a024a01acd8935a391c5326c40488822821a2390cc22833434a809c103628426c38e518f209520af008584823274809c30231140404010803d5a260ce406180072c45c09c2 else (if i < 11 then 0x1f831ad51590303a8042ad2588570083d0141880c544624841190231204986948e100214ab53a8118120724f98100211636208d1082049c0120cd4703c200308e5071ecfa182d9d0040a45a0142307726949a0005135780e4ba1888a822064921c9632a400ee52800a21240ce902cc00c8714a0486543d7920486b90088ca8f132091f941e2735601212418c308210c32282c92d311a740603048432d0601c8b1cdd0290003e220f64a1a300440459389298a4688581542ec142086400b004a1721888d780111d7b530068424b8983929032040214170a21604cda310420a5128a84602818a04649196cb42307066bc361b411300aa68a04bcf04506460144832a440cc0d04c13a1 else 0x222148260a0540d03761200a064f051841444025015c0488c078491b70042b406a80c86db4318008a294111710434c4a00842a3095308802792160301e2cc0082542217092764883108ec1772a608ab410a9a262c00025b851741c0bc510a918d540224864166880426b199506d821108a4b483fe10324011f4031801048c1c01910803320d00481864402802208a0109d19891416884158116187642dc8383b8b85404b18408258c61c0d0381899844260c44a4b8002750404648a462003022c42c251344482028a59d091e2ae026650b1c0a803324000c28805bb044044344346396142158108eb1012c0c4a009ac9c02244cf04932133102801b0118a0514c708e18020244ce1)))) else (if i < 18 then (if i < 15 then (if i < 13 then 0x24c0ea8a1409f0a30846076438122024271630102235480540bca8e04458c44ab1ba70903428039c20c194104c48912ac8a632821e302303502008c104130382544624218065bc883300210241807075704580692813f0020c40850813b4124140211ea8c10640161c32aab40a0708013418121aa744841043c064e04d2192900220c819237231322b056200cdc8135b0004665124a610670ca948809302d62cc9904907794014e80588188836646702188a01814a499d880a43d43081c7310940a3008c07a022c08a883266264d710411820c208c4002830478285f8802905402e21c5da022a12c4ad0d001503514281e8525a34252cd939809330018a381299eda4310215b88b8 else (if i < 14 then 0x2756300a640002168880e14226440261a39844088e911817c0411c2e94692e9381000f01100d53145a859b39083a34402cc2000cc256488a89402200350a054a602b26af005172e4109016ab876002ccb120505012040360912a4304a1860ca988d74e24881885d2412c8010cc821993006c1069306a302a44ddb900c8820e0d10800863260e2340c15b608409140cae0288918003100b01082eb0c01442418c072121182c00043a58065066c871051832028291c02d627504a11c3589699250a604e83812842569366144491161441e4cd220a48a63480bd0013a49a43e244414a30256500050c59083406860816100b27548a2034c8e484326020a688c20c022c0898500c30720 else 0x29eb084c5a209601c60a0409282250b166c041a5ac19c30a000ad100901408a486a02678164040da0d0928d244e40050a271a17008120c041230468242100d7130022942800a609ff9546c459f109123e4108902913100060a410cdc8803042020500cb60ba1764a8448a55234048218e02841d27425d10d0202c644c600c49e1066200828a0165101c8330600c3a90069802286dea18881d0146184040728d37a4a0d30872000208d056519004100a008e48a020450cb48bda2600506004c21a2e21632058d27f948169a054a22408581a3c55048904507b8d25ec0146c252230102b00111962700e214430980171424b4e842630a1064e85051851527201191438d10304e10800)) else (if i < 16 then 0x2c7834aa80914c21404c01b0860a2e946801f0421c20d904bc0a3110848df518199520c2480030401512041d3134d143508b8440b3cb61468080259488011c21d6102bce1eb2a3466b0098b16195146212d48140400647442120ca0248a91a010b3234144d482c0521a6624c9241b33853042b88488010b02060053c105a01688183b8922b2cd00050065f09092190168287640988c42880415829a264400218f02c21c21009075801b88214ae05c192cb072c2c88300341a3700056408d41a204a588cc180a2a85a4044e5064a87941108a8b8015223450800880bc11451a4415252008e2600592850ba0031083880c0d79e3464fd550088a144e85504881a024200c57ac20a245 else (if i < 17 then 0x2f0851582a9289a0b8d01823c44589021422e3430806c231500900482a9890040d827408f2b426e08c21140876402c9a2003c2c122455da58840c61cc00330104af02e6624640981a0db230ce207950642314c88d02c800a4410c105401aaa320442d3c5aad037602482540a08604845079534322050c841811c008328480034980107682dc6c940450d0807022f46490200a6560111792041461222176d00617432080149904b1658a596140122320444c29908a16224459640253b404822478100b20050602d1fcfa88668e04804130c886322700019f02f103108cd0acc12100106e8454410486646021e941343214c0e126c82aa9638044620a0a2c420434150a1130158a406 else 0x319180958a605434c402c8135180708609140a4a8028c81a501091505a08d8e98440c120a75059303200202ec9c002e1a40c028cd18c03811c0897650d4a2678c55a30f2a81912526240c128324a4030028cd025202302478605325be5204110bc8e298270a10f11059941048490a8b2a0060e825330109045028e80809f000058840a11304a81e9d00e2a42d1154080762ac02998808018490d04804b94628c02448c20c4068246819388754409189806d2612840877084507442000fa136a31366200379242fb02031284711889853602063106804b02100a3d0ac04b00274a90f11019305044096b037080550075811854804288d01610983620200088c961880202b03ed80a0))) else (if i < 21 then (if i < 19 then 0x341c0a2100e283380cc384580c90391d13654a25048018c2c02a4200c4842855304b0510b802a204cb14a40680846ac18111852270602446a12b08407c20080d03083385870a0081c00f532008a4928c22887112ecd30829101060070ee00210860e40480009e8a01a0e0604b13041304200b58ada810088544522028204035468b4093032d816a491058712014c61487404b2b662e91004a1b104604a04c0270ad14ca18605142b04402a00a09c3836422985902e60b34a038b001868770444c61128931316323a8844019800a7306115450309102aa4d10c02a38412055830a89a34686f0a040192804c84900900128250e8c1243808260061169097e20318258a1c8c22642807 else (if i < 20 then 0x36a920506da222d33024ca2817a200040118509e8001642b80b08379a15240d00511aa30182c84018cf26640011a10a4cac010444e41b24030302e4434189980624b360151543a2963528b046815827008a85e0921d90404038271a380a36c825014b0411200a01639244a504026547808c190028fd8210413d34405418885a854320906355ea19c200038408d4d8b808474c705489223a04249c82d92b85514068f410bc0904c421d0c382a202823190990a16314240c202883c11e8804cc0142102220046834b8112ae462288d109a091702430380a7105524e8483590893012c811843a09460c02d8941228210e8282c10863c01022522ca20ab440a14b090410c2744d86388c else 0x391f18190402a640512ac29130081871049a241c899329b3896044028c0908d25240e000491308e1020fc08ca43003048198c12ee831164e01d021c984646a151881388b3224500058acb600c22880584421188118c00915b100805247155912908028a241752048244e24810c88030222e4010c16920748c182c400b0b2002588682a1037e871080983193cd9b6264150c10790d0260c0990014a31008a997485616200850e1011800550a200b932000326a08584260000040e0d8926581572e15814a9a231374c240948489f0052642104ad0742201c8212c5005a025c2442b08a58253041c1ac084150208a8261294932188c0c381113d6420700748c330102000ae884802446)) else (if i < 22 then 0x3b990a09d0c400412454c2180991802158250b882100514046ca1118014220c60ac811080326cc00243490840a415d18005101442eca4401a38034814318a03a97063afcce82d084a0077c428c018848b246ee070400111022e80b808e889222289600210847404115011a1063208081fc0a401530ad5900aad00362291c5002614144083a6308e0b601904801090035208608830a481e232004481439a8135104a491ac254830186114891fc0022445d42425096010c45b440b08101e8043c819133000a84439c3c58632800c038a8c1213242aac0681a6695424c542583a284320c180880072d424800040a120c0168b920d01e024106d4d90082191246c471805c0061241c8c1 else (if i < 23 then 0x3e1221b443953a838139289a766004535521c0c0344f0e0c8cb0a308ca840c3818a6488d04080860c44a414c048a2913008400012041b42049808993422424205c913d760828e31889805007324450821384a471041022d10537303246804a94152290780c8a99a6222044e4074801800032009c5880b1d0260094288c2b60080056e0833cd5102506834ac89ac944322001dd20434552608878859a1018a087240012d026c419680e08d22cc6900929a20570a20c400490c14c4040bc04093078c2011814233c2d4352641ba407208350c083302a48140869cf102898e652a20445845224460358e1808b502a8c408d16aa11424141691010a06463d040ac3086242118b880b910 else 0x408d212c8504b41843034264582ca832070028900c0073410204578019f2c53002d928b3a86200441100818296408498742a132148a8100d1439926a8490a88e49503ffa3009c0908468243285c7a03331911246c98c02083274a7083020b8006249803084b204000e58482dc81108030c248c00a00209020138c184042210d000c3c1543f4b4810c12513163463c5018410021c4843a49e8af0008bd4202a307134484dc88a826546864c9416032448680b0826a8156402412d3a98c13ac418001d00636e073eb5830934838258058a1481b1421885124c30310422689a780189160c60013010412008c10b500f2060126108908b8050066500082e2a045c620280b3b0540c8205))))) else (if i < 36 then (if i < 30 then (if i < 27 then (if i < 25 then 0x431382882160041e0d483012e39014208d1cb30bf40800098031019600890e60a112d410800165840ac658e803a032a851780ac2010000c6322546452802042224184270090602d33089162c0a30124847054838c8222a8cd83915917206011ca82221a200030c348819d1042e4e052240a7560844c0880a81488b1320a44b65448002a441d89a020000270249073255084050440522253c0208910a03c14a8ad4b0081802746741f90570c2280090102ba100284e4a34a470a11c840001a11083300815892a412fb1060e80da04266a51360a58608dc2827246ce050428336e8152048101e018e4104900d36340a3d4143832804c208bc00208554a218e3016c054324302802119 else (if i < 26 then 0x4586e2110c428041b81a2360c25140831006440c00c100b90216ce818025fb00240884889648e1086044ac326310324906350c18c0222348191801f2548e0014182a44e7c40caa0704b07121102044602da38138e649180192512a6048cc0402942c4310818492a30e4042612c618228a00280141934100157a0830341680b1e01aa58c044510287057c23108000c4019118a2425480cca4072920580e17089478c0264043243c22e00620da1d2a00852043106409080308088038200a22242959901248837043ab015d940ce155184088809e18a40a40c7480bd212044118012c4ac0084344693521503a2a432512d00212039d1d1aa0300c0411581c720164e00e44894b005a8a else 0x47f00d8350919036202340290698400ccb928003d860200080059858014284d3102e88870065c9992b7040400e86d48d1b9040601250086004400f0a9880e2a25a4947575e3402229202424d11156151284c806811581130045d0188902204499850078304760217c1a5800440004d581402906aa38a05906241308f000800f91204a88446b90001a1b05c4d8f88808b7048041000148b23508d10b08450821e62089433411220a0450100cb066221900921180034a21c850629526664027c973244244b40c44622a612033c41904c808282140641c8192194082306390030e5344012a40148a1108096e00040430a030d55281842160554c11010416ae0140d2098412e8a0da412)) else (if i < 28 then 0x4a6c000a106041426116396168045b24188185328cd4c025490022408a2c22436006294d389878a11422542401134000a64ca018c80514801341a2a2344a2ac940ac49d9832208e094800ad17152051000010b84500ac60014235264088800190062384305508410a010a0ce01ba80152603190d0e60824c8803c091504060a8c34415b84933d20c20185da0100308cf009899c04424e00489218010582714111d0190708a53608e6266660443241b28b2020711e486083310a28c11b8c88214a501453a5320488e3a8b4ca890402140a41c0c0e11900a029020a4325206219040ade0f1408e9018a171415a2003a52052902e0e5540028245302841a02d48a060c70f95aa482416 else (if i < 29 then 0x4cdb5020982910185128041088a332d4608200380d92700a8cc6b01d00844086520812fa03380c4310b02295500dc0001341052aae0c80015ba20400402c9eb984064c3a691204a3580040a8ca8c01820564670a1520081022c708000a01e074cf142506a8b21e8710f030aa92026a4419183095400d46040a0220488b44c53171c308024b9d42e8a24122740615392481876021d27125500002808a41042b161e820441a0183400a0c04502d217144080398030a050a5923d38f00444e380d00701220a0d0a4b0a103582252047874488217412038c08890105062c10b020604300c28ad90502400c2894a80b4a060642407428020248051a459810e42c2290c4a003614c401244 else 0x4f4a789991c5422b48802a53266202418cb00a00362887ec9369003645c170a290a048e8414120437258a518d809001208c1c0cd1cab2038431c5010123556208f804eb0a743a040c7078414497100264a112048620600086082028008a2c14c31d9341c868ec122d3400061130c9192d10c6408110400505c040878aa8900142ad524044e157104184c5091921050420511a8816862080254d12d202120a481b18902c402ad0c8038e88606004c7c02b0511e001ec8a0b3024042862595280442048a948a804d766344a802450b28c1006412e415292614618901935120282188002fc0043a011190190090388244c1a8411434c958dcb6000460620d90b13255280a51882ec004))) else (if i < 33 then (if i < 31 then 0x51b38034a61e80850a340405189815c80122054200821000242909291b104240cf50018e48244c02029db000506c22cb842910804882983520829600e81a0404b002511d488612c8061091028594200c78060820cc011510c66868038010209030880d0487200324234078b3911240c641e520cb4048c088b103b1205e0400410d705520508a835f14a508c2088248818f0185100010980878c106a4038020900272011b3818912504498c18098004020c1095155065020d01a12849130620489034c3851a084ff918008012310822c5c1805803186143219ca08000a411090ea16660498c4ca022b150e381081020043022453182a1e0044c8a902f08a0484a01101d2014266100 else (if i < 32 then 0x541bd4640d08b40e0c0bc41c023628008624a700205c21821900e810026006998e08142a454630388ac350824554296993284f0158308233248600492888411421545384a0a320003c0c19483a08d602e41d0d0208050060d0d01691a5180104a10019025800d2a811882622e6440109a1627428c3102080c642060d10a148b00089c92552e2985b10564d00910699600e838a1c20c9240c0c5b4905e0820a811208b5924202c808cca92110286a94108542b10402c4c01900247420197000d061246488bc16524382526008c3c41860430ca10149129267208105d038126012495c0426122014881a0410e18270c681242238c542a2010811a087448a106c25510312cb057500e9 else 0x5692da0334c110081880003840c108804864222cd6803a00941661020416282140810ac4a54084686a0848896b60042002990983825a864c2181020302488d80146a55fbc55a0b90502a08160e0d8f34a81095744048b9808086468ad20d94cb404080400801a00548c004401422c000808a088443d6508e18440578511088930814900255546841c67008bb8252049410186323004e1aa08210150000ceb52342e062630811949aa0582059150321140aac12440cb30630a355443c026044a8508c85a0a31c54bc01887d2051a10044c48d28702420a4c1480100227004142417eaa000c3cb602470c10e0e829099906020090528b023070aca510d820820142e4101b1098100c4)) else (if i < 34 then 0x58f40495891c98a50408ce80310950580306208361e200c3443c9040a200280475a4020424020bcc10d8100206c90d044a15126788501312802c25138021201400ad58560af40c200008a556a030110210c288591b18835e04c4942620d1588843b08a0941104646f4030160740a0448be100340011e3110910404208e889a03850c851b57c348a180950442c288024112240c98010981100c22056028b30410e981080c289054200024b4c26608828d809d107212a780401a486022e61831040b627240c04557232088002e829dc09b1254686253613122e20e095855888062180802108181120a2a802025828072211420090b946a2190b426406532c542418538740a4b034482 else (if i < 35 then 0x5b512f3264080450500813b350208040004003464206a108480428c04801848bd250615508b3c0373a8d54950f19a12ccd8844138320726a106c02002210cb1a54b45ab71831060280253f434062008101b0301504ac401d24210050c294ec2e38c20601014d152a1412a3c00001d0271c0c49241a610038401d350240d52a0c80111b115a19a120e500b10eaae402008b218628300208500904e94128c00500b03a4544c18a081d51a138c3880182c0021605945419c9800ac59880084a7222654600a52b42598a08810290265040220c03c89903c302424c2d20a04126219548054310500ed5c0a182105c801014020826462152080f2156502880192e10a052c1050528003002 else 0x5dbd14e0048c9a604216a087411041603e2694c1af110012404a04a48295082dc0c50981f060e1108ca029021443d180182a9048474420875b941a048998940221605d300090211d0840068804548a4993428e49240892260ca9841014524022a2004c990084164042080002a04c2d88400b0286504b9881ad20534288007015823048245c97044118b8101060568caf62223a860de405004028a1c130228a2364861188284803308a0c6011a94420881b0800b9451406c030909243480b4348802144340c905bf4a4a2c1215a4e90880d5110240ac69181aa841a4d020c8381140a881681000161246908450a10c462c00905a87a0552010315a4f2051020d1a838e01362410c7c)))) else (if i < 42 then (if i < 39 then (if i < 37 then 0x602be1944835084086902009831ac1c104122034346c4425304201502000089200064c60c73881023518801e2486509070005b750010a360000b042271d0200e94095f87a40012420f84c02561225c0a12b81b53123008cf1c818ba6200001e004589614c1ca1182c11004c848109aab62648a1401a4237140225bc1360a9044018041335ef20a1068e29800a47024146512242808520a00950430a0a62a4b1d090181455200429400800542c057a00810c3040203c590c2f4024c1131049b850ec00fa082085e5f504a2400a41ab11038641145222804008bc09088701700460a700e323108c80035004804262991580ad000324901181160b30882de019821100c02c0f4181262 else (if i < 38 then 0x627e620481430591302000e284c50270801ea300d11802a470405c900e0ad1600810a4330903020703f01f18022e228c1ca0c8a6120000c8a4c1062a0813dd22531061e30284de002161560022501898880422c88a1124c0a3486c086585b1e018ad87a8118a020cca40510c02e170000b24b029140a48c1a01a481310e5801020916042615d0200c4025b8144c011012580211082900d00220058035415a338812aa612d0320063400200088109234c45524108e1805c28dab815193008048028008140204060bd4cc0a6706200010198015a85320b0d8c80b8c6106b09001008113c0414248521c524214220901231022cd850bfc32434480e452330d210ca12910108345e0509 else 0x64d2443c10316170630304204324120a906833280050020154318230488f910514e080080a0411a060e21841124d11b8002a08c541864106640941988202914084db643a240048c332210b148010205640042508426320601d812580004e860e65a858c410078f00b8b8060002ca0022e1d1444082908903130845d02c3d5b2012a4106863a90800050644180021e3020a08c154922190082901c0b813a0706450a024eb47040808b480004428a094240b40563c62871921b2860802c8c9a81100280c06090a631a20d10624c6600040104ac5088014a1002e01543830c2d5000408e00920222623422813c8d406041925106ba110091940a44225400c13400da213026400419298)) else (if i < 40 then 0x673b31c2244c900ca1007428cb1a348108a21c81480032416344ca159092b181006a808c32a9014024c48102520056a10845ac300040c559090902f4246f02cca01166971054a000192d40826e0184d81e62310a2554a88209442201c6552630e30c4a840c20c05440cc102538a96240831221209241108649e03838550ea01c680520b76601064ad91002020360838860aeaba114c4435c052290440442209bd9005040889480002232c403418e0844000800bc80ca56120d08602e014162c2857001017162656628c10c8c88021e240e291800c322421b418062940ca286e9814b31406c90013d0826420219718202e40e0990a08808524a8540c50640101429458d080a403023 else (if i < 41 then 0x69938102503510664005187520c2430244438034a0201e6ac089829a0260045fa48d22e060800a419720a430cac76812030000a3414d168a2426004e7083001428a669000f8090518020c2522c3808712c4c128021025644690c2c8d63f0040114cc19c204540011300319003a0c1e2800c03738000850224123286c80100ad84244800168695492208604c301e12503751808420116d0072462c8108e0841480bc01480330700c380900380821c0911a014501602c08b218c49a6180906801c63a50808521567d93160832ea004f822038264090049044184126113b582124408205bcc0880c0006693440512402020890c89500020410e212e20d00ac4050408b1143004dbc801 else 0x6c0aa269006062d001a280053a8841808198d3306541300520066e20834930211134438a008030c24a4685ed2002946a28402118531200099920156901028408d0b26b6911840c29405421113200a24c7030e0206c2b0c5991895016864021b400527027c02015921424aa89d126036340a0824508a272182696042020362c414b8901d06ac94574448124b00840524498103269b52261c5c4121810004319f00c42022602dc0d95414406ae0a2009c0c324814c5c00ba0222a480403342254407109921d0316a314aa802750c9900560103c188a844486107048c696208c092511c08132202cc14214081600f140918e0a636091591309920080496082980022a42920c28185240))) else (if i < 45 then (if i < 43 then 0x6e6e726010ac0a035630c297002458000ca900d41b50b2560308888c0121500246b93248351208452c28108104058740328836080482113981a0082c0400a511c24e6dd209542808030034c81d5010624450258cb8b08231108b10a08d38232ce849b4001b36224601c8880a00248057c8078841780400280603547043991cb00a2226006d35008c088003008884fc299850082a036105d1200a0e8e289d504612040e18126a850080c8b40421b1344840098943a7706501618281a54a481289163070102a546ca261b68b0104a1c0048ba08544c68a41041014586080108e828016800708359090300e0c280fa1c00041c8140023415a0810f029218514a0020d921080208e51cc else (if i < 44 then 0x70c69d0fc21044250415252a30400e943018111034e2457100792008041520a542d1008591503868760208c66908d344746408108a094012004e9d210b416c2085807032801902188249700418a064c9408492229018e0940c0308214481500d215a2616648e4804039108005b2c162915508801340e50023c4a888c82811100ab1050286f9e22c5028884c40110044ea211c52a11402440c25c83aa824227409988509204241e0425e07006444341100922288490010b007400609f1414c00002c249019d616f069018848881b0525132c40c210688811c090068b07a652006082430b89450a51a092b102108464240081292388c0e10858ae14c4610d00080202e60c0918c3103 else 0x732287064302cd04402000860160340900682082143510f1068a4a419700e0204d08a5221040026040d0014a140c6bd5709f4014080886100968470001d991801082728914a605e199902400490dc01a78834a20c2c91003451080842080a1c3446406080328d002c08a1411318140ac9e208c11c1568044141db200486e11008923401c71f4288114232a522241151198400012cd4b600a8924044018711220823eea90a0257210088a06c885788420060e209b20310243020508803740ce96110088021041716597202582102ce3192810920410084088054220528902453319062040c020108813200919511218a00081d8440219214e28838c9ab9145a47c620000052206280)) else (if i < 47 then (if i < 46 then 0x758008100c293250849a050441a43042473801198104041894a028446c610de1368a240e22914400499162c1110481a810662150c98e1103480090442250a212474174e99c0570b02a0083090231d7442d430027214028c617a48250260a0c810800dbc4060600090290c12082067000e04118aed80427a950282290181008a240a2cb00744f09f3e254490004069b0044a98160118022742804d100aa2420050a90196a10020f5d9482404210ab86850880025049157cb460264081442c9192010424868c2873b2e0800a0500212232032a265b0d8081f540400c68091a21004044852033a21481d881008be63c6495281180531083c31481604220424234880b4462ae14a89a03 else 0x77def00300cc1e41a08000006204600501900621110002527310681b38000184624214002110211000435129005144230ca02470243222181934984430065a8500c17740126ac1043c339084488a59553010570c050099233200408647b808e9043800c0e10402d200080820aa8b903a08d7e02c59e402c040150090f0204d41a130a02476b938681100a6a2700a200588012301404204049c8824226c00900451220c40820c0ec9420088003138610254248a480e10a148210ca4bb885112008c65120100047617410091aa4ab6326d40040e82e02489520c931820140cc000ad61055c42db013e008128e103081f530040a714b008d2521204961935401206048cc88520216608) else (if i < 48 then 0x7a2c409881255104580480e0180ac04e02846496aa222400028020e265602704c52249914a099521009810142201701989a324409c10208b964a445324ad2106000b79924e500102c00207109c38a2401c8a52a09729742a0a1041a90881604001302328b000a8819106321670af046c0290505c0384442892a220c086588451a168408178f6002e8226224314440e4881264b08c0994986044859013040e0060092b415310160a057048150802426d5681508340e2f889803900320c78080039a301a8d1150786219000400ec524010602124010008a9a2475ac0cd001949111a02c4ac1048d442ac1c0802f0c2180289d00011254684c745804b934024067c0820010c20084cb8 else 0x7c6d13400700890a503108a12e66014180114022c640380a194240e8598113c0510e84040c3e58c02a83cf40a8b07608a0ca80b092c544a91e898042021404411c007bd7a026462e00208898a25468c3a0a32950280182400a180608268540034011306a00088ee20708018edd1410044880982c0c110722e2d06928b093428e000089117b4945406616400ce3c10800d0951003a2488515b01063540220022080c0d2024480612450103829c565039a41304d00999030000080836c02094020080acc04ea057ac412844b459d2240000001141ac0a2444516092b6190184205740c012428099200041880062000b001412148ca01152058823600ca0012812142080dc80a90200e)))))) else (if i < 73 then (if i < 61 then (if i < 55 then (if i < 52 then (if i < 50 then 0x7ec418c50a8420395312c0c04c345982428b80c080b0c102045514018024580b8e8529208428804f180b02c630c80cc504e26426405030044b0408064580214002427e3264110d902a140029020c06b05208838200a178831460c4dc18613008cc8130000a1512250b142281b0708a10408a00152c040a080841d4500a4071a631041ea07d9c15900123003888066890e21412041c699888122c25098025c236204890d80002b25248534028721264a148800e888628414700a149a448c818a0142140102a897d0aa808999204c4046484400102414624a5221414084a290e5341148000518ab0160a04824c12c081240500288f0380566750b024a2822e28d811850bc002284100 else (if i < 51 then 0x81118426c0204220100d007ad11405483130826442405a85a183c0006a8424850973180c50000408906e8899d18ad842244009ac0700f6520801a51b195410a08349807f284890642404bc2e50611201849000726006808f2414a81338440c1c0f2082486610113c4301000a04a0af2000446900c418c3041ee043a11300201e401c00187ff0802508c310708548120420c808980a04048a04c81072651020d41112724014060120201011686207258220d10484038d0dc0e070889a8009e9b04807821410627f5816108b14490180800e2513ac83214500425c810701a32040c129b083a2224409042a20071600c31887080464a6024093e01018428911b23a104a434850a32091 else 0x837540000f419411499416268940228146420a09c00481844c80158522e0211e8452409b89425482d00428b81268e901492112022086807c2c12404803823c3060a082ea7000c7100ec0c2540c0c10284b1242445b201d0040000008e82213e10643588080d240386045c0a28271420099210d810128049641800802262113101511005882546100e9820a000cca45440588962e6082980b3844022102bc1022f620405c843420c3240801883a028104a4451098282048a0929111a1017a001084a36256228481ad5f158602c1004c590105911300c706512a78811a0cd0390883963803864080c2212820c4889a0a402846c431bd296410e90d90a84122142119a91051201cc30c)) else (if i < 53 then 0x85b508092100104882162000a230448c0179911b8402085104a6600650020b800a0850124382b01141d032211884acf2840682093436403054081c40928b95208240852a018c32850ea5000001d280680008c1000010022e52c121e0b4100c8471814393006884042789a30804932190181026438481191272048800c006282624834c20849b046140508ed00d00384004e60a503f20030001095c253342004088658d8a82488c10003c11846ac0543882c21422600c08062184300a11309018001645032582840c8054242900291298a21008c60804e24000288d4183409620804005112285002553113a129014088a310c20e0460c910c000b2626819218191b11182d40282da0 else (if i < 54 then 0x880b3b704c8603288442170c42c3118c0aa106e082043651613804040902b8821060c22c2c082012831b0011089400080028194816428c8c7588508210e00d00a1028776410082001932a98702005450011200680898602d711258a1513c9502166008014ca081733862061c2ad03044e0c120251204102d41181242c446250f8808206086de020894c0b51111242e020500d391400d58298a21826c080c2c30504020aa154827a305580688698c022022a808d08b416014a19a0187821012480421284b12248642c84c009102c26840cd908b420048c014a41e48a1160409452bd060160114242443a20a28864915c0145a8094c422d0032cc402010ab207264a89993062200822 else 0x8a6142c8858610e42840068dbad12012404051001103080193f406693000801149a84a9104a44828040226624c498098a21204a0803c01e1a25401540008c194046189c892218243657a41c9040c08800a0816818028740840070d904805500408f49e12415aa8d108042255048405c51400103e001b042b20c72a2cd94484a0121c0e008937c0044122180543f508a88022a6902082e1463241d5008cc08508491f810429500e29098c83108074031449049247640ac28002722052000341a9020100204220889d2c08c0444f188c3bf02040050ae08402f00223000928ab94042900619820261665463812c852228210858040800c4109312b419264244114a0c8e11040c8f815))) else (if i < 58 then (if i < 56 then 0x8cac0600f10c4b97b40c1a14400e84798900b44625d23886628330800f211b110432a4400812021400204948361085004b50e000bb24288c0085008880704187001b8c1a3a004803d85c33a0c070a00834045b010001832004d80216ee41a10a30603e0804840241f060460c053861610022ce7433010704084d1002200314c0412510088b8c61180c040999000632208160a730c5600009040900c40889848c0c7052406295c1181280304309309050142069832cb40390308a94200618b2204504681001648af2400f194090d2a64c80129d91210018aa0845a98252022011143300d12e2648801442b6346484c00b2b43482910801939b6020a81e007201014015b900020c102 else (if i < 57 then 0x8f1748a0560d2002026aa60e00093054040ac8508500e60c4b004128da00408445250011b20a4183110431c20e6092200240716841100516101704024a48304a64328e798200a92c202176604be9204101328e04a8121a520c078564380086002652dc8152a758410830a82201184c01242583063a4a095814d12522041e1400a18118448dda00d1901816222841cd2a1014200b0188a4286710a107e48350050a2ac58808e181424092403900d34001830832b0916482984588aa51160510601cf1020acb438d45480261473a0c1e108182417007511009402034c086c0a1123310c90854028a462623828133691464a88f88b408800ca4481c90085108024888b280004002840d else 0x9165500008211265008098910056200d842642815ae1434c102044142642209aba026cc10c003c0275080083d10760a01883980982a9f1100115e105302020c61d4890c60482436a20cb000d48d70887d0d022718316cc0088210bd226ca44640008a43c0311b0928030180a81440a9347168490240eb804424a1201b13201104a02112a902d10d21a2084c10801a0220456200ea20374284c84382981480885300941540e8d0001b1d236040d00e902e141242318748101500288856480894360449568289a8fa61424445a84244161348112a008a8401089514801080030e34608928a700824091407034520845e209060a510048915294940204c01003091022a08811490a004)) else (if i < 59 then 0x93b0900840c0281808006205520881013100611280bd8200480142402018a02a450581001a01528214392e288340c90a08a5ba11242054608401811204546c302003930f0e2000d8232043042898dc23a3f2140291102c119450604bc10549532805d2309aa824124c5600a5316524008109124a8400e74824843ac000088634844a456292842cc22c0d61924a0401782022106ec88340815052100e1201012000040412d90168002402d2b185085206494108034a213a0c82c00c5006140181148119e2240091fc416400724718c018942240250884458d0822800ac118001200d0248808191411b0484888cc0703a004c4140900c0305401545082a1830064028c82ca0602824a else (if i < 60 then 0x95e553000590425aa0850900024402cac0900682111425121127c920400102c80803224408800914316640000c80b84302584e19411068813002418013ca5772261495598880938010a108c4a528704c0450200382505a80002093a8006000da9083804048840298a0108112e5413004d01600a04579182890364489280c823602c14d2094c3a0418700058438120260744e1538aa60072228126080480148081180b101124ae2894421088620c102151c221070c21641ad0b234409c6842c1a8416a040c00a9434414470459180b84082600d80c01228301c0b080c028287044a1051ac882500808c2d2151214a22064830021038468f1181a81000050100361095608292b10658 else 0x982749210084c0602309802643197026a0a502491079b00a40482a88a595730602c61b3c1310810862180430624414610c4006d00300e200c02112066a004190882b97945210080508806225084b18010d088406e44aa0901191500144b104610420a90414052800280890680330c72001827d0890b7042ec84d9a908240ec1e740090429701064606b1006292280d0411858b10460c0fa02482454a4881918b21c2144b030888ca4020234d083e40220861cb41332a24100048000c0840520595451000402a9671c21acc822393202d1051a41903060140842500846a2a04080b10460604408c000012720890e1240110220e0e44205ab0622811441821402c0387e190d9040c88)))) else (if i < 67 then (if i < 64 then (if i < 62 then 0x9a830a073421b894420b1ab08742626c241da0b1c24020c408913641b10e06cc08a200a700cd41100050a75680128182a310300690a00d934074805841a09a26204199f3091029528418aa90950cb922162800810ce000224310808eda344c240e0c150a82028f0a941120001488083130409310c0450596206402098c400290052c208c9955a48970006064d9401b028200a9c3410b024520818a5ca4326108c4c31120198040098e29028ac43005890402c033504718148160212420ce14b88125448d589c98bda02242708942f42361003e208408a22091302445509a0a06428640c10c811010a110b905086246a2408914202014204a4008f8a506414430ab435468c61410ac else (if i < 63 then 0x9cdab182570aa20428a4025508651048329212502406e580982202050110011302304c12888ac936386154182022f440064bd1260881084e48a00051c104e61008209c4220633a0b108c043951288094210920824282c8401e002106871b489a51412ca286a40408904244945001100018c956e00d82a16a2c90900000c032485505b8789bab011c80c58429425560010000a8292448628905a0131012a21865258053000401382418564625494d10c3b110811608ac01404c2d57640161000ccc0aa190a1229b2538200518140884528d94302700140260431c8b102420204184984220248008840118113c2600250629840840ca290c22c1668000d03200e304c6022080d88042 else 0x9f1a0ec100d00319f030c500c406a2800c21804c33934110a280098140100c46813cae20c468060810206056344308a40750020c8c918c0d11864a6c044801b8c1089e7f011ca00a82a630830a8088518214860a6401482544220498840b0320a8d53005d340502048088433840ae7c20cae3a056820009405d0c048038809a4689152c59ded03901c81000227d2381708805841102c1a004128c381511438c20080c611320142764e1128a091c500c813b025ca44020c49882889054e40422108a8000e80109d704191211200ca1040a2201254294601000800340703490469242201020002408012c450440061721009007032831064220c408883450c2b0494128104428208c8)) else (if i < 65 then 0xa16a2c35f220182b009913420430404794a801a0580c8a141c1834202f0309010130108118408c894008e2d020207124440c06a523604052871135292054200488d5a0d7a6200214461c408703300880c794241820424143200420602004d728902100684bc0818450401800c920904ad140c20434366380542212bc31f0110406994495a0409a432281052105a8e0060e101020d26040c008c1ab68d30686861c2182040c0a1ca912033310410214834a852808d0348218c01e420265880243106a054004529fb0407821084530293542a2dd8810c344220005490880212e05900c95b11044090618056a900020c41c100000004853d09a0a840820531882c81322028cd10d0036 else (if i < 66 then 0xa3af445023480980b84220ac491c1521a0504416f0052900444c112909020000a482901600640660118c2a68d408824d44a221a03223c47003091430ab14558e01c2a31e5a81431c0632100200570132c0421c00c60008b0e246a082049303e10809101528e2b100a30389344812004a0da809c00440454a2ca48252108e520093400208a29882404411804114a215802262214c43006813900524880021041192100501440b8a604606510420413640a0049d008251424001480902a4420c1091106ad6422da20108900ba9021a4d874424311004e8c30020429002a44c891860c1462202bc223a402e08912080e2420a6040211402a30eec991504a0624c2088540c8320524084 else 0xa5f209e8800862208648609438a112021a49878165100a508501a00134a68368250040006181c0269206542e0a90804072142c42d519a220366400c18a23141c0951a568049de0551a0208a020084502218010021201402205940c28230a890550100944200e0968a462125a8286051a02a10a4d43cc09820628c4800d2220021a485100a4d33150003c2c8c20010b800c610124910b5260821304bb310220628580985806420740f42a48456ac1401024986060221b082308003241114818026744ec021414a447a100108804518072a118a304c0085886060c8ac8112020564019a0254233080094d18240c30a0502e110087404050445b0992000021809b0e8342080c841216a))) else (if i < 70 then (if i < 68 then 0xa847f124160240699210c4002853a404e192684241b10041133a8b441081c2f022a11144043b422200478c813a414082460810620664808d3086308000065989aea0a7b773200408400429405845828419722440025a201849421824160c9ca2020a414ce00318923208050593c203042c08410818047c239e90a01005128049200e1194a7193001112404b83124c3c9883202251086841901500002e7000030ea94700f95b00369505008932c962a842007d4400938b1060b02a508020364a84874b0418628a68b229d1115a0604a0e58a8af020110605040852a024660485d0601564c851288209010008107940908801e010868043001000010a8088ad5604897c10121f10005 else (if i < 69 then 0xaa9a000410ae0007088f42908830113821000d0902c2540c86880c18365001da190e10840e404d248800b12a81c4002011862008cd480098a0420a14181613004c09aa065c0124912140a8806481810058650a0810805426c60a50054110382988c085d800180b546004c3800661c2c1939a844c090588292817500013c42148e0308602a96e799200617248518082816026e2142402c901620c162c2339c008801b04ac1a52040008998df3c4286a060c8009030c80402c0001b200408c308f008226458e84a8e22068955a00122092181210814361220172340a1c4c247060524203881201002a028020980085108198201d18b1020e9098b9824100890e10a0a0614c02502c24 else 0xacd39882101000004c28190214814415224a012606c7a10a6a8432a00d3c28b0930444880c0c61237c428218090bd04ac980340590b40a2452708021a00449151090ac47e812308c10c4b4000026058888080aa244a448600418c00429482815912000201205b393070821044024180604c70809216050104518b8aae1e0148a82152410abb5126c4101400940c02000d008a14816500e92c1922084224c41e90180900260452d14c08628299c0113c1200e8644c08e50532400d8690028240a26d000250353ab245c280004048a034c2586041102000040db009448a05068490c2408502a8201102758120a4d0d40a900f010ae540018816028e05895922a500a8050451623c62a)) else (if i < 71 then 0xaf1e122448810d10705068008c128af1020a45301e20110644002819130420605000003880408b00e8b00005760600853b39111e600058a58217400c80d008021060ae82e40eb4295a420ee4420100b09406cd0440150345106858000062933882c31401010008290d1092c265744d481c2e11020480831087601528260440b43bc60882adfb82052ca02446231144096012048214810003034408c1e1004bb000ac92318380241801da380309844243d2a1842104004002043108f0024108cc1249e4004008ad6a3c20300120068dc834189006c48f600280c20067001404d1a3448d90018102a340ec15100930120c2e42b00180761e08c180850004288a0b010b60e028290204 else (if i < 72 then 0xb15a00189823448e03843810a0042c08190d60000e2044110961820880125980d1850464538004c0640a49d8612c001322e088c1084214428511200c9220088ac0e0b0c39258653028018d0d205046448f153010452821939000a11020e2040c26c0b3004c8230302a040a40c20011b8d5422c42308e43c100c509200168043224483ca1b02c0384026d005810d8255e014560225310280492498c81c452c1460884086344804850a8a0806003002484617010cb10810c62a4528289d90901326e01050c26c0afa60100c45a041110131a2044e100010024a1550938988208809400010b64502849c110c1902e0651310022e32848420188b144004706a081cb02582a8011002004 else 0xb393861005440db492044009033900fb512ca25a6c02aa0450205450a50a860280c2d0ac035534cc08a404103240c210893d0a10482911800628130844c0300f2205b307084108849841e434e20744000822300d08d090a161424092140010640e040ca19d904140c104511980c128400380a4c164000600c00050b1562312640143a474b27be4c9189e8122746882281a210060414740af48a4062008483153100245000118380014601355020060100c06042181412203521c04801040a3584c8002a4182eb1e500f90ba2d10682c1d1106006080251300a020268281830a602d0320403450c09860a220420b2506310c215c9289a0552c3002900203060864509887853504144))))) else (if i < 85 then (if i < 79 then (if i < 76 then (if i < 74 then 0xb5d208a80703734c4094208a83213a008f5121089510808be1030080702a11a014d200600250008380411602c10c934281008309010282734628c2001bf100004f98b54950020900400e4469210322120910c011b18220085180180015104ac6e03628c5300f845888c996022b40118022a042e882708500101884006c26481240004814b4b21a90b50ec04b81947014488a0a81a418910260132115601018400050082a05400c82303d0234100208808240613886078592d8c4260405082468856c690d51b0b42e0231422096e00798574c8101448220440041924919520000a092140848020002802c24000420a09a980a0204202544002f61d0200281a01e68120a4742212889 else (if i < 75 then 0xb81f10710c481a9101105054e286090dc30048a8059101a0024007c4c81843e01248508038a850008019a00159621247820018836200e808580032e100210cf010a1b789050c081a4481994622860e30812812000190199bc31020640c90a24a00108c40b400110240c1d0c1904b55102006983ce0b350818325227090106d4121281071b6f8020250ed18006028081f5405aa2506a0c2080ce00500030840b12025082301c58052412820948503a221142d940100588256aa09108ab1b61c01d9a880800008b6634605442471743c890810905a2564e20c919c09600ae1c0081221117000800c0039d0668186140f1a0566880159104142180408a4a242a01024404509c0061880 else 0xba676305c8100a6544a206d41130052a228a258a90022005d04d2300902c04895c1781902841104501a0230aa104003080061cc156308042031c0c0b04846a41220ab9d4498198508230438301089886428d49480c32065c2a01a18320112022c5848a0a5072430e482e1011608813000281c6640d00812918c04009800c044b30024e84b9422080ca1154084e8c19c1e670410a302041041e6480308008d060405481300a01066388b004a1702204d348182ad24423814813b0110069420110424324018234b8ada62a2112841484001032448893d809581032098e1024a020428e0911384830122800ac00000622e70cd4b218060ce888642701300428d0001f489504848025a9)) else (if i < 77 then 0xbcb60431312040090c1641a3404018602c201028e204443800b310a8505000800302aa501c80b940140447e083015418000908199086486c0301006035600182450cbc238082028603880d2a3460898008830010760447009100d058084a3520018026c908180ac190044211a024710542690a24b1a25016088a408c730452a04e6089aabb86c20a869815010053380084a82b53105c4601c529aa04262d50810908900e2c960c01c17060421c80a5180208200aad0253102280403cae5b802482db01144821bafa56860248145041420618298402200884d01d2f60c5440b10e8802192026ac26014ea0604200c1094d23200418480084244008458511520102829c4012a885010 else (if i < 78 then 0xbef20ce3580c09524410aa00350723c04004060130529422a808180100a0706518288380120200c1a0a85841360002bc8a08e6248c104118b943600301c88480201ebe650008e1001a4172208f2508a2260241c8492ae0101881006080c1020cc746202098304caa14811fe200180813000143c2000240343068040c0101c928c9175083bdcf0c31aa1b62700891c194a0103c0841a12222461003c44d2032830e22808c9d0111488f109900124052844060292000520006200770524024d728308394080c1cbd3b450e70642c240d25204a50248a196800406318090ce12691111228cc200e3351388102708010e4224682800882015443100483e02108e045842808a022451910 else 0xc1330008e80234a0945800c84060044d8007080140054170a790520a448ad49020a000221001a2f8414c2a14080d4082688006b9011a105801848c9042a4104382e5c0a5142871300580e8a0909006015110a4e0e110aa40210000006a045480337bc42e460d24a480a2044a00d92c42124405802024081012c4408c0d10104c8b062086c00f50250428c89c32029458014144b141050a054790b20b06204e04dc12e00124c00ac8216b01660212210411800c02101489108228e34295237002100894750069bf82b1006e11580401020e8885410290220229891c0782366883c6403000250c4804c821d024224408608429c45029540510c13000aa992904c14144410078101080))) else (if i < 82 then (if i < 80 then 0xc3791200441c90008072588941450029320008c1249a0063402055183218a042c1c794011a1002a259a8a6c900300480701610c0228b0b940912c0242a0c28080111c2e40020145c253300602a09609870472e44c29c9442c03a0d0040824111044207c40242e424600048188a005080130d059051082209c1323ad11c41c46115288062c254cc410092a284002604a408b0d0500801080403a000ce122004c183402448043be10152c204511b29820a2a8954a0c8c054261800b20b00724b448082aa0142a8c1bf418d0003824481c569b280706000511111d0b000610c152d20c10a6800811c5130028048211041000e000ab4bc016028845e309d18d01e0788288052e104025d else (if i < 81 then 0xc5b951c0a240064849804420a2a10e2405b40801140045468084da1120219a0000684240899a841261822087401c891061528840b484910306894a642350053a0645c53280148004606390012202252e4149810b220158c90a040300001448046839500234a08300960ab324048808b34820000098240a20772204800831501132c51198c49b302044048040658009640202c240a5138172e61600028015202e508510e1d108629c018151a2122c9134054822142c80f8912a40606002a012eb2460c18e1403c406509108e60599a340e1020a0424221880742855e5203100528210849cc0964ca20e08a0a8600205101c0251200c40128909c20008ec915930cb802c4608500218 else 0xc7ee1a4538080b8c3010614220950d05810108c008140a08042029d84031601104259c3804a3c10001411000d2021824ca008483013a690090180b91400958250021c76601364089200b8a344023010580880170608141941214282485cc8410106a260204182245244d58403fb100288090080062434a0005201598901800444190a062c6d960450324224000300e57218008922a040090314090624308958061c20a08125900100026a0d6281730422803c2018692b140850011ac032560e408a882823302c64b2a526809b120080688f08f894604081500100351580d1465ac012004000201310ad2124204a12008460428802831d81530a84e000830111c44103c00323468c4)) else (if i < 83 then 0xca2c0c80a0b3a35408818150a010d0000e425130024426814ca58208412800cbc02060013800c9291a5303080098300d88502ea08a8c90916410038620288260180ac99590452548306ec28e99801a00302010148440a0720d05c412403312c381c02a1a0564c90104105046542b164496b10054840449034b400a00487d1320000260c8c90289a000127c821470821211580492050801224209530189110360401818188a82388406010e489000654e3c305307208054513c09200e80164c83d830200ccb01c8749040c258a38a19b820a60620110cb0c0151cc40004204a020427c14118500018e490800a7a202c09510801006022844220193902140208d03240b4744640982a else (if i < 84 then 0xcc4f0352266c820449a13a5006c25191118a22382a84d18019050e69101406220708cdd3201e2084268280e8b0000404285d05a880c2504240d8a44060000c080918cbc698002423456522185302878840b4a0300448004804527202020298098000040b4b300b894034200c04a02895584bc98130090400c8018181c126462c11001222cb3884224a0209816a1400085ac89508d20043015006388540e001808a50050028081823b1e0404c94a024e2b240a606001cc0000224ceb41301a342430e01280105caba028680f80101335001406806c3204808062084020030a0c0640310020482c34001221240280804359050046608000038204805901d043ba422021e0809a8a162 else 0xce92102bd8201303351aac02c00e2301666581610e922008060388288204080906d985c8300e02c23410100002c344300601114065168c0da0622a0608b011085300ce056d0b40218001008018a518d08070200910223205240240e0000285200305201112362889db848290076cc01a848799901c418401117900100817080be8201605cd734314316100408804a09461b200400081009801740d1068b0a3254008962994a2104c028c053120c45c605065128a830628904491817154480c00a481111c8492cce7c10d821262e88b40051004022054a01c2a6000084d508020350ec200ecb200605022482806036214c0420932494134848f003479104ca2425088001040028094)))) else (if i < 91 then (if i < 88 then (if i < 86 then 0xd0cc0080293232808705123112148a0f50898847022148c4804184486198a5942825460a4260010852208115009c820102e20914ac40d24c0712080c004108e855a8d03f3002120a42449183a831502490a89b00a340044891844041108880409801e0122c10a83c61244841104ca490401a000741a5309062248a040028a14466031d14cfb500f20402806480c223026d545811000454a80240880204426440b00200101a0a03d00661951621088022c31404cb0ce40410054220594d0209502208966190e2cf25062400cd5109b0a400234204284340106c863c82108250e542c5306980048691280e50270e088c309d0901000050850150403a00481c08104034225d68046304 else (if i < 87 then 0xd318c404608660a60881084382b10489103642c40011f12312411e009d0920480c84050138450001c0e0828121102d00619a12463a0280313108143e080040810280d28160465060a1aa05684c0a0c1002404cc91068022062446a821c2010a014a4016891295430455c208ea310508801203800e310810ebc09cae5228601211441a204d1ef808c4804c2054ea41440a37b820244981c1208106041c101bdd3a20008103004a1210cc180c41c8202046303801f82301068828c082865128204113641502803d15f009c9883150608102c060862244a05a422f8204002810410c801580054180e20860844430002c311380086fc0482a0482451d00c43a6220e80418833e07224c8 else 0xd54c9a1101604000089744ad81010a80d1001428814e8412cd0c6266008012192040931e4087a535ca8200400918044121204152042068a600c98150893002048541d4b9012002155482000030f0e02a608890b7317500a2430c1443c010278c682080526a0909c01b63924008024c80521004284060003024546904388931561a288ca0d4288583c74a011401304891040640c5021884160911089888622688848185405460a24609048a1260440640b1086022c2508c16711200a088c90a212354c202a030d3a201b404841b4910fa8006080814bba206020410018918c534808539030001500b519020c0a062a040f1014901162893000ba1906e600400120002004040412c20)) else (if i < 89 then 0xd78e48f5520306150a6043040400a8a0190304401148040000242244e830c2101200112429429700441b199092a2080f0000a890267429088801c88348068098114ad6f320508c1b0182b8070604413c240091124183342571202201c6042842a00204144912302438804d15920b143c0890689180c20e2090692708b3628ac2440f40a5d66220281a01033110444ac16c08a23020e20998190211380084ac0309206880dea58000f706c6494029891174460c80a0082764a2080c111240082a100402024162d5d902101c1290020c6c000d944011104d80002e4012102e0611250b9456a94180820146564084800688004040c0158648b002a0c434010221602754303881c02661 else (if i < 90 then 0xd9cbec0e25808910060040a03181820a0201808900862809418c10aa9212044045a040020862888882001474264cf1061aa50048c001247305002003850468910684d93996188402050a67414420a320108700088a536210a61701090904020e49588228221060511022c1125806481121514002a882d0911160164044250e21465c4ac0d8a88d16a20048008d253449057a63c2011c8850068903c0118081080900c82862500068c608300026182d10b015b1c668201000a020442aca10a0956100162c4128d8163209343086043100828108e94b2484992040209120ac730640401a1094b21008614a90283284708086040a03e10042120810c9a24e4d90d09329d40c00541000 else 0xdc040083002800c9008900041267114412385120a11a4da0004400040a0c8628d110631001201030704f40500d60406e041b08b3c102080780150411550aa888e181db740282700c59880a518120c0d600824a55020a4829a858055880010080b073402080009221d0602514282132611469540029121406238238992a6010040514b4a2dae406728300842e01802c4206000188a306a44c1d10108756aac01d804360000807a42880830800072430a8826e07d180a30180784a00152e08c25008100800b292da510aa1062008d07208090100a548962047040510714002c54bb10a50b360a101013410a1640294c0859b140e889060bc9b051401c84100a04440a108d822820500))) else (if i < 94 then (if i < 92 then 0xde3c10429440124062106742408b483542a011a8ac8a222089417403a910408009080020442c04132880001242a200953c12c228491ce80260101ea8967511281452ddaa0249b18310117420c01004e3a148c0d1451510a03ac502c01a492220204845a4ca4400018300a16301088287241229d440819e01002841400208548e12c2404ddd171464004ab014ab50212c512076cc0c908168c0364412001600d4004108108141052485883589808632a858398a3120248203a030901020024988089892542305dc8d24240241406a031d02408120680e1c24983006c5810030e392020403590000400a0c1608a20025100511b50828d2046a0860b10907162308c098c2030a008864 else (if i < 93 then 0xe0851820296050090280141192444c0e10045a0004481130280827120016a41e2183146a01d4b09202208401552261c01e220400831b21040c0d0106ea0272800225dff28ca00220899044881101104a92c8a222a3080386752060902a408ab088122204409290200883484d02802471332463c259b04130000848411ce06606c948ac00df66ab051c28460190800020240c18851a0364255950a281a04cc98038811322008e46810191106c0315001d8a10024003a08a4ac0308840010808821401c8e01219decec2100805d88458842c208c34a10175560c9ce9026286468250542b8a50004c42040283820821042884808310c914810831224441d2401681505e60c0a40d4a01 else 0xe2aa2140a8004800c0d20c05c2151080840480138919914308ea86e1a38283504b4519099292200cd8400a5140360182101500205a0b8025ac192518c10a0580c062e22124270148002945286158ad20c030720808401428420c401110320af26821015111a040548604140b00230a4406090820940c4058590782d50804840019c0840ae19f01c010a200701805035001008262c1006424f10408c2c20005506120200405aa69801005142c22302602a0c01d0a5160640508c40570f00ca80404248280000de1100a50104040646c42a8baa85522089021836140362240a0198a1046204c80aac0613c0882688481043826548d909341208118002102d426c38840001124000812)) else (if i < 96 then (if i < 95 then 0xe4f213b411584300488e818141900266406000088660418b35257174600419c994229000c713009402500c8042493400310801881082125100a80130185286626344e463500940910401992410a02142428f340528b00c008c81a9c04454c0098192810016a094e5a02054122a04c1360303300004052ab03704084acc08a0941c021480e3d5234011488052801490203240c5311e4840002481b02c8311008c14a00c20520a0e866c000167264a513894ab404800046912802410080f288001161aa05b4034e33fa874042300010053306c200cd1217121422051f01489360aec8669800b40446100889340224800c0c121083120a2811422c947264250400af06042c219148501 else 0xe72f8900186091a4282b820a45130886185050010624822010100004018360e33e000038b8001422051c0d32526062210b082481012c8288e01001106004d565818ae69e87060942818b6260704f082101394112a090d8048a92506a100012d0023c09c52402204458091a9489081012064548b1806634ca401d00120120810180342220e60b50ae412d14d806002293593010002a068844224172202484688841110001449c14a000080144d910e3972208063804c084104d892127182306ac0c04895a1024e5822c40100820e0502217c8a5c80418001b4028604064a24a64ae1a1000a818898ec20010a6043008210250421090108104208909301d2a030404068490c0a52a0b) else (if i < 97 then 0xe95fa41440206b0414231411a60280228148010433944009080c846280124054082030024e0501988930110461900084c180100010410240c410e901283b8bc420a2e8d7102d10c06300001128300b314a009120a72a80108089210a10d04cadc00c13006214210a04880ab250c3000121730400c0c3008cf20464081e000808700a0817e84a843549072084885c00800400221c552c0065048b405900c011242c42801201854c4090290d0033442001d08893240828009d0c20604e40c0c03ce9161c484411e7b899480762250708914270224691150241501008402c0288a222410d68243900420b10490130444884848034124640a60a50b01851220c581c3660014c000c908f else 0xe9e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004240111a4410)))))))
 
-private theorem baseTrial_eq (v k m : ℕ) : baseTrial v k m = Nat.minFacAux v m := by
-  induction k generalizing m with
+
+
+private def raw (j : ℕ) : ℕ :=
+  RankCheckpoint590.lookup (packet (j/2048)) j (j%512)
+
+private def small (n : ℕ) : ℕ := if 5≤n then 3 else if 3≤n then 2 else if 2≤n then 1 else 0
+
+def fast (n : ℕ) : ℕ := raw (index n) + small n
+
+
+private def radical : ℕ := 64727760444696869327356262173332069296794997878059775294531545224069262035627514157021036248727312907391583027586384787638010120014791853884159885279757108688900117388240170662109471830215312607019519181001085017860303682461265538530471552259609648478688137893546325349699378594307518434401199342207086253794155107313022934822862053013778470993217559803389936430
+
+private def light (n : ℕ) : Bool :=
+  if n≤29 then decide n.Prime else n.gcd 8841761993739701954543616000000 == 1
+
+private theorem light_ok {n : ℕ} (hn : n≤863) : light n=true ↔ n.Prime := by
+  unfold light
+  split_ifs with small
+  · simp
+  · have fac : Nat.factorial 29 = 8841761993739701954543616000000 := by decide +kernel
+    rw [←fac,beq_iff_eq]
+    constructor
+    · intro cop
+      by_contra no
+      have prime := Nat.minFac_prime (n:=n) (by omega)
+      have sq := Nat.minFac_sq_le_self (n:=n) (by omega) no
+      have cut : n.minFac ≤ 29 := by
+        by_contra! high
+        have ge := Nat.mul_le_mul high high
+        rw [pow_two] at sq
+        omega
+      have d := Nat.dvd_gcd (Nat.minFac_dvd n) (Nat.dvd_factorial (Nat.minFac_pos n) cut)
+      rw [cop] at d
+      exact prime.not_dvd_one d
+    · intro prime
+      exact prime.coprime_factorial_of_lt (by omega)
+
+private def quick (n : ℕ) : Bool := if n≤863 then light n else n.gcd radical == 1
+
+private def smallCheck (p : ℕ) := decide (p≤1) || !(p.gcd radical == 1)
+private def smallValid (lo count : ℕ) : Prop := (List.range' lo count).all smallCheck = true
+private theorem joinSmall {lo a b : ℕ} (h : smallValid lo a) (k : smallValid (lo+a) b) :
+    smallValid lo (a+b) := by
+  unfold smallValid at *
+  rw [← List.range'_append_1,List.all_append,h,k]
+  rfl
+
+
+private theorem sp0 : smallValid 0 54 := by unfold smallValid; decide +kernel
+
+private theorem sp54 : smallValid 54 54 := by unfold smallValid; decide +kernel
+
+private theorem sp108 : smallValid 108 54 := by unfold smallValid; decide +kernel
+
+private theorem sp162 : smallValid 162 54 := by unfold smallValid; decide +kernel
+
+private theorem sp216 : smallValid 216 54 := by unfold smallValid; decide +kernel
+
+private theorem sp270 : smallValid 270 54 := by unfold smallValid; decide +kernel
+
+private theorem sp324 : smallValid 324 54 := by unfold smallValid; decide +kernel
+
+private theorem sp378 : smallValid 378 54 := by unfold smallValid; decide +kernel
+
+private theorem sp432 : smallValid 432 54 := by unfold smallValid; decide +kernel
+
+private theorem sp486 : smallValid 486 54 := by unfold smallValid; decide +kernel
+
+private theorem sp540 : smallValid 540 54 := by unfold smallValid; decide +kernel
+
+private theorem sp594 : smallValid 594 54 := by unfold smallValid; decide +kernel
+
+private theorem sp648 : smallValid 648 54 := by unfold smallValid; decide +kernel
+
+private theorem sp702 : smallValid 702 54 := by unfold smallValid; decide +kernel
+
+private theorem sp756 : smallValid 756 54 := by unfold smallValid; decide +kernel
+
+private theorem sp810 : smallValid 810 54 := by unfold smallValid; decide +kernel
+
+private theorem smallPrimeDvd (p : ℕ) (bound : p≤863) (hp : p.Prime) : p ∣ radical := by
+  have all : smallValid 0 864 := (joinSmall (lo:=0) (a:=432) (b:=432) (joinSmall (lo:=0) (a:=216) (b:=216) (joinSmall (lo:=0) (a:=108) (b:=108) (joinSmall (lo:=0) (a:=54) (b:=54) sp0 sp54) (joinSmall (lo:=108) (a:=54) (b:=54) sp108 sp162)) (joinSmall (lo:=216) (a:=108) (b:=108) (joinSmall (lo:=216) (a:=54) (b:=54) sp216 sp270) (joinSmall (lo:=324) (a:=54) (b:=54) sp324 sp378))) (joinSmall (lo:=432) (a:=216) (b:=216) (joinSmall (lo:=432) (a:=108) (b:=108) (joinSmall (lo:=432) (a:=54) (b:=54) sp432 sp486) (joinSmall (lo:=540) (a:=54) (b:=54) sp540 sp594)) (joinSmall (lo:=648) (a:=108) (b:=108) (joinSmall (lo:=648) (a:=54) (b:=54) sp648 sp702) (joinSmall (lo:=756) (a:=54) (b:=54) sp756 sp810))))
+  have good : (List.range 864).all smallCheck=true := by rw [List.range_eq_range'];exact all
+  have h := List.all_eq_true.mp good p (List.mem_range.mpr (by omega))
+  have hn : ¬ p≤1 := by have := hp.two_le; omega
+  have ne : p.gcd radical ≠ 1 := by simpa [smallCheck,hn] using h
+  have eq : p.gcd radical = p := ((Nat.dvd_prime hp).mp (Nat.gcd_dvd_left p radical)).resolve_left ne
+  simpa only [eq] using Nat.gcd_dvd_right p radical
+set_option maxRecDepth 16000 in
+private theorem quick_ok {n : ℕ} (hn : n ≤ 745089) : quick n=true ↔ n.Prime := by
+  unfold quick
+  split_ifs with hs
+  · exact light_ok hs
+  · have hm : radical ∣ Nat.factorial 863 := by decide +kernel
+    rw [beq_iff_eq]
+    constructor
+    · intro eq
+      by_contra hnp
+      have hpr := Nat.minFac_prime (n:=n) (by omega)
+      have hsq := Nat.minFac_sq_le_self (n:=n) (by omega) hnp
+      have hfac : n.minFac ≤ 863 := by
+        by_contra! hi
+        have hb := Nat.mul_le_mul hi hi
+        rw [pow_two] at hsq
+        omega
+      have hd := Nat.dvd_gcd (Nat.minFac_dvd n) (smallPrimeDvd n.minFac hfac hpr)
+      rw [eq] at hd
+      exact hpr.not_dvd_one hd
+    · intro hp
+      exact Nat.Coprime.of_dvd_right hm (hp.coprime_factorial_of_lt (by omega))
+
+
+
+
+
+
+private def step (j : ℕ) : Bool := raw (j+1) == raw j + (if quick (number j) then 1 else 0)
+
+private def valid (lo len : ℕ) : Prop := (List.range' lo len).all step = true
+private theorem glue {lo a b : ℕ} (left : valid lo a) (right : valid (lo+a) b) : valid lo (a+b) := by
+  unfold valid at *
+  rw [←List.range'_append_1,List.all_append,left,right]
+  rfl
+
+
+private theorem halve (lo n : ℕ) (h : valid lo (n/2))
+    (k : valid (lo+n/2) (n-n/2)) : valid lo n := by
+  simpa only [show n/2+(n-n/2)=n by omega] using glue h k
+
+private def covered (lo hi : ℕ) : Prop :=
+  ∀ j, lo≤j → j<hi → step j=true
+
+private theorem checked {lo hi : ℕ} (h : valid lo (hi-lo)) : covered lo hi := by
+  intro j lower upper
+  exact List.all_eq_true.mp h j (List.mem_range'_1.mpr ⟨lower,by omega⟩)
+
+private theorem joinCoverage {lo mid hi : ℕ} (l : covered lo mid) (r : covered mid hi) :
+    covered lo hi := by
+  intro j lower upper
+  by_cases isLeft : j < mid
+  · exact l j lower isLeft
+  · exact r j (by omega) upper
+
+
+
+private theorem d0 : covered 0 776 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d776 : covered 776 1552 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d1552 : covered 1552 2328 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d2328 : covered 2328 3104 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d3104 : covered 3104 3880 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d3880 : covered 3880 4656 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d4656 : covered 4656 5432 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d5432 : covered 5432 6209 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d6209 : covered 6209 6985 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d6985 : covered 6985 7761 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d7761 : covered 7761 8537 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d8537 : covered 8537 9314 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d9314 : covered 9314 10090 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d10090 : covered 10090 10866 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d10866 : covered 10866 11642 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d11642 : covered 11642 12419 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d12419 : covered 12419 13195 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d13195 : covered 13195 13971 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d13971 : covered 13971 14747 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d14747 : covered 14747 15523 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d15523 : covered 15523 16299 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d16299 : covered 16299 17075 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d17075 : covered 17075 17851 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d17851 : covered 17851 18628 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d18628 : covered 18628 19404 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d19404 : covered 19404 20180 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d20180 : covered 20180 20956 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d20956 : covered 20956 21733 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d21733 : covered 21733 22509 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d22509 : covered 22509 23285 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d23285 : covered 23285 24061 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d24061 : covered 24061 24838 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d24838 : covered 24838 25614 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d25614 : covered 25614 26390 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d26390 : covered 26390 27166 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d27166 : covered 27166 27942 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d27942 : covered 27942 28718 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d28718 : covered 28718 29494 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d29494 : covered 29494 30270 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d30270 : covered 30270 31047 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d31047 : covered 31047 31823 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d31823 : covered 31823 32599 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d32599 : covered 32599 33375 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d33375 : covered 33375 34152 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d34152 : covered 34152 34928 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d34928 : covered 34928 35704 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d35704 : covered 35704 36480 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d36480 : covered 36480 37257 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d37257 : covered 37257 38033 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d38033 : covered 38033 38809 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d38809 : covered 38809 39585 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d39585 : covered 39585 40361 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d40361 : covered 40361 41137 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d41137 : covered 41137 41913 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d41913 : covered 41913 42689 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d42689 : covered 42689 43466 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d43466 : covered 43466 44242 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d44242 : covered 44242 45018 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d45018 : covered 45018 45794 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d45794 : covered 45794 46571 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d46571 : covered 46571 47347 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d47347 : covered 47347 48123 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d48123 : covered 48123 48899 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d48899 : covered 48899 49676 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d49676 : covered 49676 50452 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d50452 : covered 50452 51228 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d51228 : covered 51228 52004 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d52004 : covered 52004 52780 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d52780 : covered 52780 53556 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d53556 : covered 53556 54332 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d54332 : covered 54332 55108 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d55108 : covered 55108 55885 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d55885 : covered 55885 56661 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d56661 : covered 56661 57437 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d57437 : covered 57437 58213 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d58213 : covered 58213 58990 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d58990 : covered 58990 59766 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d59766 : covered 59766 60542 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d60542 : covered 60542 61318 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d61318 : covered 61318 62095 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d62095 : covered 62095 62871 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d62871 : covered 62871 63647 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d63647 : covered 63647 64423 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d64423 : covered 64423 65199 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d65199 : covered 65199 65975 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d65975 : covered 65975 66751 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d66751 : covered 66751 67527 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d67527 : covered 67527 68304 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d68304 : covered 68304 69080 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d69080 : covered 69080 69856 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d69856 : covered 69856 70632 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d70632 : covered 70632 71409 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d71409 : covered 71409 72185 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d72185 : covered 72185 72961 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d72961 : covered 72961 73737 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d73737 : covered 73737 74514 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d74514 : covered 74514 75290 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d75290 : covered 75290 76066 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d76066 : covered 76066 76842 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d76842 : covered 76842 77618 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d77618 : covered 77618 78394 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d78394 : covered 78394 79170 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d79170 : covered 79170 79946 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d79946 : covered 79946 80723 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d80723 : covered 80723 81499 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d81499 : covered 81499 82275 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d82275 : covered 82275 83051 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d83051 : covered 83051 83828 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d83828 : covered 83828 84604 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d84604 : covered 84604 85380 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d85380 : covered 85380 86156 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d86156 : covered 86156 86933 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d86933 : covered 86933 87709 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d87709 : covered 87709 88485 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d88485 : covered 88485 89261 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d89261 : covered 89261 90037 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d90037 : covered 90037 90813 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d90813 : covered 90813 91589 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d91589 : covered 91589 92365 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d92365 : covered 92365 93142 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d93142 : covered 93142 93918 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d93918 : covered 93918 94694 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d94694 : covered 94694 95470 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d95470 : covered 95470 96247 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d96247 : covered 96247 97023 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d97023 : covered 97023 97799 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d97799 : covered 97799 98575 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d98575 : covered 98575 99352 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d99352 : covered 99352 100128 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d100128 : covered 100128 100904 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d100904 : covered 100904 101680 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d101680 : covered 101680 102456 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d102456 : covered 102456 103232 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d103232 : covered 103232 104008 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d104008 : covered 104008 104784 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d104784 : covered 104784 105561 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d105561 : covered 105561 106337 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d106337 : covered 106337 107113 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d107113 : covered 107113 107889 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d107889 : covered 107889 108666 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d108666 : covered 108666 109442 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d109442 : covered 109442 110218 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d110218 : covered 110218 110994 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d110994 : covered 110994 111771 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d111771 : covered 111771 112547 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d112547 : covered 112547 113323 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d113323 : covered 113323 114099 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d114099 : covered 114099 114875 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d114875 : covered 114875 115651 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d115651 : covered 115651 116427 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d116427 : covered 116427 117203 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d117203 : covered 117203 117980 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d117980 : covered 117980 118756 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d118756 : covered 118756 119532 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d119532 : covered 119532 120308 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d120308 : covered 120308 121085 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d121085 : covered 121085 121861 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d121861 : covered 121861 122637 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d122637 : covered 122637 123413 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d123413 : covered 123413 124190 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d124190 : covered 124190 124966 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d124966 : covered 124966 125742 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d125742 : covered 125742 126518 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d126518 : covered 126518 127294 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d127294 : covered 127294 128070 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d128070 : covered 128070 128846 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d128846 : covered 128846 129622 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d129622 : covered 129622 130399 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d130399 : covered 130399 131175 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d131175 : covered 131175 131951 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d131951 : covered 131951 132727 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d132727 : covered 132727 133504 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d133504 : covered 133504 134280 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d134280 : covered 134280 135056 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d135056 : covered 135056 135832 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d135832 : covered 135832 136609 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d136609 : covered 136609 137385 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d137385 : covered 137385 138161 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d138161 : covered 138161 138937 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d138937 : covered 138937 139713 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d139713 : covered 139713 140489 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d140489 : covered 140489 141265 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d141265 : covered 141265 142041 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d142041 : covered 142041 142818 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d142818 : covered 142818 143594 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d143594 : covered 143594 144370 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d144370 : covered 144370 145146 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d145146 : covered 145146 145923 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d145923 : covered 145923 146699 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d146699 : covered 146699 147475 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d147475 : covered 147475 148251 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d148251 : covered 148251 149028 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d149028 : covered 149028 149804 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d149804 : covered 149804 150580 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d150580 : covered 150580 151356 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d151356 : covered 151356 152132 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d152132 : covered 152132 152908 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d152908 : covered 152908 153684 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d153684 : covered 153684 154460 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d154460 : covered 154460 155237 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d155237 : covered 155237 156013 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d156013 : covered 156013 156789 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d156789 : covered 156789 157565 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d157565 : covered 157565 158342 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d158342 : covered 158342 159118 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d159118 : covered 159118 159894 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d159894 : covered 159894 160670 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d160670 : covered 160670 161447 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d161447 : covered 161447 162223 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d162223 : covered 162223 162999 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d162999 : covered 162999 163775 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d163775 : covered 163775 164551 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d164551 : covered 164551 165327 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d165327 : covered 165327 166103 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d166103 : covered 166103 166879 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d166879 : covered 166879 167656 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d167656 : covered 167656 168432 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d168432 : covered 168432 169208 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d169208 : covered 169208 169984 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d169984 : covered 169984 170761 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d170761 : covered 170761 171537 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d171537 : covered 171537 172313 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d172313 : covered 172313 173089 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d173089 : covered 173089 173866 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d173866 : covered 173866 174642 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d174642 : covered 174642 175418 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d175418 : covered 175418 176194 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d176194 : covered 176194 176970 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d176970 : covered 176970 177746 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d177746 : covered 177746 178522 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d178522 : covered 178522 179298 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d179298 : covered 179298 180075 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d180075 : covered 180075 180851 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d180851 : covered 180851 181627 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d181627 : covered 181627 182403 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d182403 : covered 182403 183180 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d183180 : covered 183180 183956 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d183956 : covered 183956 184732 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d184732 : covered 184732 185508 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d185508 : covered 185508 186285 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d186285 : covered 186285 187061 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d187061 : covered 187061 187837 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d187837 : covered 187837 188613 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d188613 : covered 188613 189389 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d189389 : covered 189389 190165 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d190165 : covered 190165 190941 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d190941 : covered 190941 191717 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d191717 : covered 191717 192494 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d192494 : covered 192494 193270 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d193270 : covered 193270 194046 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d194046 : covered 194046 194822 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d194822 : covered 194822 195599 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d195599 : covered 195599 196375 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d196375 : covered 196375 197151 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d197151 : covered 197151 197927 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem d197927 : covered 197927 198704 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+set_option maxRecDepth 16000 in
+private theorem allrows : covered 0 198704 := (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d0 d776) (joinCoverage d1552 d2328)) (joinCoverage (joinCoverage d3104 d3880) (joinCoverage d4656 d5432))) (joinCoverage (joinCoverage (joinCoverage d6209 d6985) (joinCoverage d7761 d8537)) (joinCoverage (joinCoverage d9314 d10090) (joinCoverage d10866 d11642)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d12419 d13195) (joinCoverage d13971 d14747)) (joinCoverage (joinCoverage d15523 d16299) (joinCoverage d17075 d17851))) (joinCoverage (joinCoverage (joinCoverage d18628 d19404) (joinCoverage d20180 d20956)) (joinCoverage (joinCoverage d21733 d22509) (joinCoverage d23285 d24061))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d24838 d25614) (joinCoverage d26390 d27166)) (joinCoverage (joinCoverage d27942 d28718) (joinCoverage d29494 d30270))) (joinCoverage (joinCoverage (joinCoverage d31047 d31823) (joinCoverage d32599 d33375)) (joinCoverage (joinCoverage d34152 d34928) (joinCoverage d35704 d36480)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d37257 d38033) (joinCoverage d38809 d39585)) (joinCoverage (joinCoverage d40361 d41137) (joinCoverage d41913 d42689))) (joinCoverage (joinCoverage (joinCoverage d43466 d44242) (joinCoverage d45018 d45794)) (joinCoverage (joinCoverage d46571 d47347) (joinCoverage d48123 d48899)))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d49676 d50452) (joinCoverage d51228 d52004)) (joinCoverage (joinCoverage d52780 d53556) (joinCoverage d54332 d55108))) (joinCoverage (joinCoverage (joinCoverage d55885 d56661) (joinCoverage d57437 d58213)) (joinCoverage (joinCoverage d58990 d59766) (joinCoverage d60542 d61318)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d62095 d62871) (joinCoverage d63647 d64423)) (joinCoverage (joinCoverage d65199 d65975) (joinCoverage d66751 d67527))) (joinCoverage (joinCoverage (joinCoverage d68304 d69080) (joinCoverage d69856 d70632)) (joinCoverage (joinCoverage d71409 d72185) (joinCoverage d72961 d73737))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d74514 d75290) (joinCoverage d76066 d76842)) (joinCoverage (joinCoverage d77618 d78394) (joinCoverage d79170 d79946))) (joinCoverage (joinCoverage (joinCoverage d80723 d81499) (joinCoverage d82275 d83051)) (joinCoverage (joinCoverage d83828 d84604) (joinCoverage d85380 d86156)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d86933 d87709) (joinCoverage d88485 d89261)) (joinCoverage (joinCoverage d90037 d90813) (joinCoverage d91589 d92365))) (joinCoverage (joinCoverage (joinCoverage d93142 d93918) (joinCoverage d94694 d95470)) (joinCoverage (joinCoverage d96247 d97023) (joinCoverage d97799 d98575))))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d99352 d100128) (joinCoverage d100904 d101680)) (joinCoverage (joinCoverage d102456 d103232) (joinCoverage d104008 d104784))) (joinCoverage (joinCoverage (joinCoverage d105561 d106337) (joinCoverage d107113 d107889)) (joinCoverage (joinCoverage d108666 d109442) (joinCoverage d110218 d110994)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d111771 d112547) (joinCoverage d113323 d114099)) (joinCoverage (joinCoverage d114875 d115651) (joinCoverage d116427 d117203))) (joinCoverage (joinCoverage (joinCoverage d117980 d118756) (joinCoverage d119532 d120308)) (joinCoverage (joinCoverage d121085 d121861) (joinCoverage d122637 d123413))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d124190 d124966) (joinCoverage d125742 d126518)) (joinCoverage (joinCoverage d127294 d128070) (joinCoverage d128846 d129622))) (joinCoverage (joinCoverage (joinCoverage d130399 d131175) (joinCoverage d131951 d132727)) (joinCoverage (joinCoverage d133504 d134280) (joinCoverage d135056 d135832)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d136609 d137385) (joinCoverage d138161 d138937)) (joinCoverage (joinCoverage d139713 d140489) (joinCoverage d141265 d142041))) (joinCoverage (joinCoverage (joinCoverage d142818 d143594) (joinCoverage d144370 d145146)) (joinCoverage (joinCoverage d145923 d146699) (joinCoverage d147475 d148251)))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d149028 d149804) (joinCoverage d150580 d151356)) (joinCoverage (joinCoverage d152132 d152908) (joinCoverage d153684 d154460))) (joinCoverage (joinCoverage (joinCoverage d155237 d156013) (joinCoverage d156789 d157565)) (joinCoverage (joinCoverage d158342 d159118) (joinCoverage d159894 d160670)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d161447 d162223) (joinCoverage d162999 d163775)) (joinCoverage (joinCoverage d164551 d165327) (joinCoverage d166103 d166879))) (joinCoverage (joinCoverage (joinCoverage d167656 d168432) (joinCoverage d169208 d169984)) (joinCoverage (joinCoverage d170761 d171537) (joinCoverage d172313 d173089))))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage d173866 d174642) (joinCoverage d175418 d176194)) (joinCoverage (joinCoverage d176970 d177746) (joinCoverage d178522 d179298))) (joinCoverage (joinCoverage (joinCoverage d180075 d180851) (joinCoverage d181627 d182403)) (joinCoverage (joinCoverage d183180 d183956) (joinCoverage d184732 d185508)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage d186285 d187061) (joinCoverage d187837 d188613)) (joinCoverage (joinCoverage d189389 d190165) (joinCoverage d190941 d191717))) (joinCoverage (joinCoverage (joinCoverage d192494 d193270) (joinCoverage d194046 d194822)) (joinCoverage (joinCoverage d195599 d196375) (joinCoverage d197151 d197927))))))))
+
+set_option maxRecDepth 8000 in
+theorem fast_correct (n : ℕ) (bound : n ≤ 745089) : fast n = Nat.primeCounting n := by
+  induction n with
   | zero => rfl
-  | succ k ih =>
-    rw [baseTrial, Nat.minFacAux]
-    split <;> try rfl
-    split <;> try rfl
-    exact ih _
+  | succ n ih =>
+    by_cases smallN : n < 6
+    · have tests : ∀ i : Fin 7, fast i.val = Nat.primeCounting i.val := by decide +kernel
+      exact tests ⟨n+1,by omega⟩
+    · have unchanged : small (n+1) = small n := by simp [small,show 5≤n by omega,show 5≤n+1 by omega]
+      rw [show Nat.primeCounting (n+1) = Nat.primeCounting n + (if (n+1).Prime then 1 else 0)
+          from Nat.count_succ Nat.Prime (n+1),←ih (by omega)]
+      rcases wheel_step n with ⟨e,hd⟩ | ⟨e,whose⟩
+      · have hp := skips_composite (by omega : 5<n+1) hd
+        simp only [fast,e,unchanged,if_neg hp,Nat.add_zero]
+      · have ix := index_bound (show n≤745089 by omega)
+        have h := beq_iff_eq.mp (allrows (index n) (Nat.zero_le _) ix)
+        change raw (index n+1) = raw (index n) + (if quick (number (index n)) then 1 else 0) at h
+        rw [whose] at h
+        simp only [fast,e,h,unchanged]
+        by_cases hp : (n+1).Prime
+        · simp [hp,(quick_ok bound).mpr hp,Nat.add_right_comm]
+        · simp [hp,mt (quick_ok bound).mp hp]
+def prime (n : ℕ) : Bool := quick n
+theorem prime_ok (n : ℕ) (hn : n≤745089) : prime n=true ↔ n.Prime := quick_ok hn
+end WheelTableA590
 
-private def baseLeast (v : ℕ) : ℕ := if 2 ∣ v then 2 else baseTrial v 96 3
+namespace ShortPeriod30030
 
-private theorem baseLeast_eq (v : ℕ) : baseLeast v = v.minFac := by
-  simp only [baseLeast, baseTrial_eq, Nat.minFac]
+open Finset
 
-/-- In odd-number indices, a multiple of the odd prime p occurs at
-index congruent to minus (p+1)/2 modulo p. -/
-private theorem shift_dvd {p : ℕ} (po : Odd p) (lo i : ℕ) :
-    p ∣ (lo+(p+1)/2)%p+i ↔ p ∣ 2*(lo+i)+1 := by
-  let k := (p+1)/2
-  have twice : 2*k = p+1 := by obtain ⟨a,ha⟩ := po; dsimp [k]; omega
-  have full : 2*(lo+k+i) = (2*(lo+i)+1)+p := by omega
-  have modPart : p ∣ (lo+k)%p+i ↔ p ∣ lo+k+i := by
-    have rem := Nat.div_add_mod (lo+k) p
-    have hd : p ∣ p*((lo+k)/p) := dvd_mul_right ..
-    calc p ∣ (lo+k)%p+i ↔ p ∣ p*((lo+k)/p)+((lo+k)%p+i) := Nat.dvd_add_iff_right hd
-         _ ↔ p ∣ lo+k+i := by rw [← Nat.add_assoc, rem]
-  calc p ∣ (lo+k)%p+i ↔ p ∣ lo+k+i := modPart
-       _ ↔ p ∣ 2*(lo+k+i) := (Nat.coprime_two_right.mpr po).dvd_mul_left.symm
-       _ ↔ p ∣ 2*(lo+i)+1 := by rw [full]; exact (Nat.dvd_add_iff_left (dvd_refl p)).symm
+def cop (n : ℕ) : Bool := decide (n%2≠0 ∧ n%3≠0 ∧ n%5≠0 ∧ n%7≠0 ∧ n%11≠0 ∧ n%13≠0)
 
-private def pulses (w p : ℕ) := multMask p ((w/p+2).log2+1)
 
-private theorem pulse_spec {p w lo i : ℕ} (hp : 0<p) (ho : Odd p) (hi : i<w) :
-    (pulses w p >>> ((lo+(p+1)/2)%p)).testBit i = true ↔ p ∣ 2*(lo+i)+1 := by
-  rw [pulses,Nat.testBit_shiftRight,testBit_multMask hp, ← shift_dvd ho]
-  have cap : w/p+2 < 2^((w/p+2).log2+1) := Nat.lt_log2_self
-  have sp := Nat.mod_lt (lo+(p+1)/2) hp
-  have rem := Nat.div_add_mod w p
-  have pw := Nat.mod_lt w hp
-  have cover : (lo+(p+1)/2)%p+i < p*2^((w/p+2).log2+1) := by
-    apply Nat.lt_of_lt_of_le _ (Nat.mul_le_mul_left p cap.le)
-    rw [Nat.mul_add]; omega
-  simp only [cover,and_true]
+private def packet (i : ℕ) : ℕ := (if i < 7 then (if i < 3 then (if i < 1 then 0x125808228220808a20808200220a08028828228200a00a28820228800a08a08020028820208828828200a20a00a28028028820208220828228220808a08808220a200c40808228028228a00800a28808228800a08800820228a20208020828008a20a08a28008028220a08a20820228200808828808020a20208228820220a00a00a280006228228820a08208820208a20200808828208a20008a28028028a20a00a00808220220808828808220a20808220828208a00a00a20828228020a08208820028a000000208828808008a20208a28028020220a08820828228020808228800220a20a08208028228800800a28028208820a00a08800228a20208828828208a20a08a0002 else (if i < 2 then 0x2af28808200a20a00028828228a00200a20828208820a08a08820220220208828820208a00808a28028028a00208a20828220220808228808020820a08228808228024da00a00a08828228020808808020228a20200828800208a20a08828028028820a08a20828208220800a28808220220208228820228a00a00a08828020820208a001eb8820220a20008828828208800a08220028028a20a08200828028220808a28008220a20a00228808228200a00828828228820a08a00820208a202088280282080018920a08a28020008a00a00a20828028220008a28808220a20a08208828220800a00228828228820808a08820228a00008820028208a20a00228008028a20a08820 else 0x4388228028228a00a00a20808228820a08008820028a20208820808208a20a08a28028028220a08820820228200808a28800020a20208228028220800a00a28828203d608820a00208820228a20208808828208a20808a08028020a20a00a20808228220808828808220a00a08220828208a00a00228828028020a08a08800228a002080376828828008220208828028020a20a08a20820228020808228008220820a08208828208a00800a28028228820200a08800228a20208808828200a20a08a200280003128a20808a20828228200808a20800220a00a08228828028a00200a28808220820a08a08820228020208028828208a20a08a08020028a20808a20028228020800a)) else (if i < 5 then (if i < 4 then 0x5c1a00808828228820808a08020228a20200828008208820a08828028008a20a00a20828208220008a28808220220a08208820220a00a00a28828028820008a0882055f0220a00208820828208820a08228028028a20a08a00808228220808a28008220220a00028808228a00a00828820228820a08a00020208820208828828208220a04fd00a28020028a00208a20828028220008a08808220a20a08228828228800800228828228800a08a00820228a20008028028008a20a00a28008028a20a08820828049c228220808820808200a20a08228820228200a00a28020228800a08a08820008a20200828828200a20208a28028028820a08200828220220808a08808220a2080 else 0x74a20208208820228a20208808828200a20808a28028028a20800a20808228200808820808220a20a08220828008a00a00a28808228020a08a0882022820020882806e8828008a20208a28020020a20a08a20028228020808228808200a20a00208828228a00000a28028228820a00a08800220a20208828828208a20808a20028008a006860a08a20828228220808228800020a00a08228808028a00200a28828220020a08808820228820208028820208a20a08a08028028820808a20028208220800a288062308220a20208028828228a00a00a00828200820a08a08820228220008828820208a00a08a20028028a20208220828020220808a28808220820a08228828228200) else (if i < 6 then 0x8d20a20208028828008820a08228008028a20a08a00828228220808828008220a20a00228800228a00a00828028228820a08a00820208a20200828828208220208a087028020028a00a08a00828020220008a28808220a20808228828228800a00220828228820a08208820028a20008828008208a20a00a28008028220a08820828228080f220808a20800200a20a08228028228000a00a28820208800a00a08820028a20208828828200a20a08a08028020820a08220828228220808a08808220a008082207ac0028228a00a00228808028820a08808800228a20208820828208220a08828028028220a08a20820228200808a28008020820208228828200a00a00a288282288 else 0xa5b008a20208a28028020820a08a20828208020800228808220a20208208828228a00800a08028220820a00a08800228a20008828828208a00a08a20028008a20a009fa8220828028220808a28800220a00a08228828028200200828828220820a08a08820228820208028028208820a08a08028008a20800a20028228220000a288082099820a20a08008828220a00a00a20828208820808a08820228200208820820208a00a08228028028a20208a20808220220808a28808220020a08028828228a00a000935a08820228820808a08020228820200828808208a20a00828028028a20208a20828208220808a08808220220a08228820228a00800a28828028800208a0082022))) else (if i < 11 then (if i < 9 then (if i < 8 then 0xbe520020a00a08a20828028220008a28808220a00a08220828228800a00228828028820a08a08800228a20008828028208220a00828008028a20a088208202282200b84808a20008200820a08228828208200a00a28820228800208a08820028a20208808828200a20a08a28028028820808220828228200808a00808220a20808228020b1f8028a00a00a28808228820a08808820228220208820828208a20a08a28020028220a08a20020228000808a28808000a20200228828220a00200a28828228820a0abc08208820220a20208808828208a20808a28028028a00a00a20808228220808028808020a20a08220808208a00a00a28828228020a08808820228a00208828820 else 0xd6d0808228220808a28800220200a08028828028a00200a28820220820a08a08020228820208028828208a20a00a08028028a20008a20028228220800a08808220a0d0a20a08028828228a00800a20828208800a08a00820228220208028820008a00a08a28008028a20208a20828220220808828808220820a08228820228a00a00a080ca8028228820808a08020208a20200828808208a20208828028028a20a08a00828200220808a28808220220808228820228a00a00a20828028820208208820020a20c470208828808208820a08228028028220a08800828228220808a28000220a20a00228008228800a00828828208820a00a00820208a20208828828208220a08a080) else (if i < 10 then 0xef7a20808200a20a00228828228200200a28820228800a08a08820020a20208828828200a20808a28028028800a08220828228220808208808020a20808228008220e928a00a00a28808228020a08808820228a20208820820208a20a08a28028028020a08a20820208200800a28808020a20208228828220a00a00a08828220820a0820e3108820228a20008808828208a00808a20028028a20a00220808028220808828808220a20a08220828208200a00828828228020a08a08820228a002088280280080dce820208a28028000a20a00a20828228020008228808220a20a08208828220a00800a28028228820800a08800228a00208820828208a20a08220028008a20a08a2 else 0x107e08028828228a00a00a20828208820a08208820028220208828800208a00a08a28028028220208820828220220808a28800220820a08228028228800a00a08828101d208820800a08020228a20200828808208a20a08808028020a20a08a20828208220808a28808220200a08220820228a00a00228828028820208a08800220a20200fbb8828828208020a08028028028a20a08a00820228220808a28008220820a00228808208a00a00828828228820208a00820208a20208808828200220a08a2802000f5928a00808a20828028200008a20808220a20a08228828028800a00228808228820a08a08820228220008828028208a20a00a28000028a20a08820028228020808)) else (if i < 13 then (if i < 12 then 0x12070a00828808228820a08808820228a20208820028208820a08a28028008220a00a20820228200008a28808020a20208208828220a00a00a28828228820808208811a520228a00208800828208a20808228028028a20a00a20808228220808828808220220a08020828208a00a00a28820228020a08a08020228800208828828008a201142200a28028020a20208a20828228020808208808220a20a08208828228a00800a28028228800a00a00800228a20208028828008a20a08a20008008a20a08a208210e18228220808828800220a00a08228820028a00200a28028220820a08a08820208820200028828208a20208a08028028a20808a00028220220800a28808220a208 else 0x1391820008a08020228a20200808808200a20a08828028028a20808a20828208200808a20808220220a08228820028a00a00a28808028820208a0882022022020882132d8828208820a08228020028a20a08a00028228020808a28008200a20a00228808228a00200828828228820a08a00820200a20208828828208220808a28020028a12cc00a08a20828028220008228808020a20a08228808228800a00228828228020a08808820228a20008828020208a20a00a28008028820a08820828208220800a20126a808200a20208228828228200a00a08820220800a08a08820028a20008828828200a00a08a20028028820a08220828028220808a08808220a2080822802822820) else (if i < 14 then 0x151a28a20208008828008a20808a28008028a20a00a20808228220808828808220a20a08220820208a00a00a28028228020a08a08820208a00200828828008a2020814b7a28028020a20a08a00828220020808228808220a20808208828228a00800a20028228820a00208800028a20208828808208a20a08a20028008220a088208282214558220808a28800220a00a08228028028800200a28828200820a00a08820228820208028828208a20a08a08028020a20808a20028228220800a28808220a00a08013f120828228a00a00220828008820a08a08800228220208828820208200a08828028028a20208a20820220220808a28008220820a08228828208a00a00a08828228 else 0x164000000000000000000000000000000000000000000000200028828228820a08a08820228a20008828028208820a00a28008008a20a00820828228220008a2080815df200a20a08208828220200a00a28820228800808a08820028a00208820828200a20a08228028028820a08220808228220808a08808220220808028028228a00a0157d0a28800228820a08808020228820208820828208a20a00a28028028220208a20820228200808a08808020a20208228828220a00800a28828228800a082008202))))
+private def withinPeriod (n : ℕ) : ℕ :=
+  RankCheckpoint590.lookup (packet (n/2048)) n (n%512+1)
 
-private def mark (lo w : ℕ) (ps : List ℕ) : ℕ :=
-  ps.foldl (fun hits p => hits ||| (pulses w p >>> ((lo+(p+1)/2)%p))) 0
+def wheel (n : ℕ) : ℕ := (n/30030)*5760+withinPeriod (n%30030)
+private def check (r : ℕ) : Bool :=
+  wheel (r+1) == wheel r + (if cop (r+1) then 1 else 0)
 
-private theorem mark_spec (lo w i : ℕ) (hi : i<w) (ps : List ℕ)
-    (odd : ∀ p ∈ ps, 0<p ∧ Odd p) :
-    (mark lo w ps).testBit i = true ↔ ∃ p ∈ ps, p ∣ 2*(lo+i)+1 := by
-  let step (hits p : ℕ) := hits ||| (pulses w p >>> ((lo+(p+1)/2)%p))
-  have scan (qs : List ℕ) (good : ∀ p ∈ qs, 0<p ∧ Odd p) (seed : ℕ) :
-      (qs.foldl step seed).testBit i = true ↔ seed.testBit i = true ∨ ∃ p ∈ qs, p ∣ 2*(lo+i)+1 := by
-    induction qs generalizing seed with
-    | nil => simp
-    | cons q qs ih =>
-      have hq := good q List.mem_cons_self
-      rw [List.foldl_cons, ih (fun p h => good p (List.mem_cons_of_mem q h))]
-      simp only [step,Nat.testBit_lor,Bool.or_eq_true,pulse_spec hq.1 hq.2 hi,List.mem_cons]
-      grind
-  simpa only [mark,Nat.zero_testBit,Bool.false_eq_true,false_or] using scan ps odd 0
+private def valid (lo len : ℕ) : Prop := (List.range' lo len).all check=true
+private theorem glue {lo a b : ℕ} (u : valid lo a) (v : valid (lo+a) b) : valid lo (a+b) := by
+  unfold valid at *
+  rw [← List.range'_append_1,List.all_append,u,v]
+  rfl
 
-private theorem odd_prime_iff {n m : ℕ} (odd : Odd n) (large : m<n) (two : 2≤n) (cap : n < (m+1)^2) :
-    (¬ ∃ p : ℕ, 2 < p ∧ p ≤ m ∧ p.Prime ∧ p ∣ n) ↔ n.Prime := by
-  constructor
-  · intro none
-    by_contra np
-    have pf := Nat.minFac_prime (show n≠1 by omega)
-    have sq := Nat.minFac_sq_le_self (show 0<n by omega) np
-    have bound : n.minFac ≤ m := by
-      by_contra! bad
-      exact (not_lt_of_ge ((Nat.pow_le_pow_left bad 2).trans sq)) cap
-    have notTwo : n.minFac≠2 := by
-      intro eq
-      have dv : 2 ∣ n := eq ▸ Nat.minFac_dvd n
-      obtain ⟨a,ha⟩ := odd
+private theorem halve (lo n : ℕ) (h : valid lo (n/2))
+    (k : valid (lo+n/2) (n-n/2)) : valid lo n := by
+  simpa only [show n/2+(n-n/2)=n by omega] using glue h k
+private def covered (lo hi : ℕ) : Prop := ∀ j, lo≤j → j < hi → check j=true
+private theorem checked {lo hi : ℕ} (h : valid lo (hi-lo)) : covered lo hi := by
+  intro j lower upper
+  exact List.all_eq_true.mp h j (List.mem_range'_1.mpr ⟨lower,by omega⟩)
+private theorem joinCoverage {lo mid hi : ℕ} (l : covered lo mid) (r : covered mid hi) :
+    covered lo hi := by
+  intro j lower upper
+  by_cases h : j < mid
+  · exact l j lower h
+  · exact r j (by omega) upper
+
+private theorem c0 : covered 0 938 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c938 : covered 938 1876 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c1876 : covered 1876 2814 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c2814 : covered 2814 3753 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c3753 : covered 3753 4691 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c4691 : covered 4691 5630 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c5630 : covered 5630 6568 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c6568 : covered 6568 7507 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c7507 : covered 7507 8445 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c8445 : covered 8445 9384 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c9384 : covered 9384 10322 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c10322 : covered 10322 11261 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c11261 : covered 11261 12199 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c12199 : covered 12199 13138 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c13138 : covered 13138 14076 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c14076 : covered 14076 15015 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c15015 : covered 15015 15953 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c15953 : covered 15953 16891 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c16891 : covered 16891 17829 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c17829 : covered 17829 18768 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c18768 : covered 18768 19706 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c19706 : covered 19706 20645 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c20645 : covered 20645 21583 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c21583 : covered 21583 22522 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c22522 : covered 22522 23460 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c23460 : covered 23460 24399 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c24399 : covered 24399 25337 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c25337 : covered 25337 26276 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c26276 : covered 26276 27214 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c27214 : covered 27214 28153 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c28153 : covered 28153 29091 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+private theorem c29091 : covered 29091 30030 := checked (by
+  iterate 4 all_goals apply halve
+  all_goals
+    unfold valid
+    decide +kernel)
+
+set_option maxRecDepth 16000 in
+private theorem allrows : covered 0 30030 := (joinCoverage (joinCoverage (joinCoverage (joinCoverage (joinCoverage c0 c938) (joinCoverage c1876 c2814)) (joinCoverage (joinCoverage c3753 c4691) (joinCoverage c5630 c6568))) (joinCoverage (joinCoverage (joinCoverage c7507 c8445) (joinCoverage c9384 c10322)) (joinCoverage (joinCoverage c11261 c12199) (joinCoverage c13138 c14076)))) (joinCoverage (joinCoverage (joinCoverage (joinCoverage c15015 c15953) (joinCoverage c16891 c17829)) (joinCoverage (joinCoverage c18768 c19706) (joinCoverage c20645 c21583))) (joinCoverage (joinCoverage (joinCoverage c22522 c23460) (joinCoverage c24399 c25337)) (joinCoverage (joinCoverage c26276 c27214) (joinCoverage c28153 c29091)))))
+
+private theorem wheel_shift (q r : ℕ) : wheel (30030*q+r)=q*5760+wheel r := by
+  simp [wheel,Nat.mul_add_div (by decide : 0<30030),Nat.add_mul,Nat.add_assoc]
+
+private theorem cop_shift (q r : ℕ) : cop (30030*q+r)=cop r := by
+  have m2 : (30030*q+r)%2 = r%2 := by rw [show 30030*q=2*(15015*q) by ring,Nat.mul_add_mod]
+  have m3 : (30030*q+r)%3 = r%3 := by rw [show 30030*q=3*(10010*q) by ring,Nat.mul_add_mod]
+  have m5 : (30030*q+r)%5 = r%5 := by rw [show 30030*q=5*(6006*q) by ring,Nat.mul_add_mod]
+  have m7 : (30030*q+r)%7 = r%7 := by rw [show 30030*q=7*(4290*q) by ring,Nat.mul_add_mod]
+  have m11 : (30030*q+r)%11 = r%11 := by rw [show 30030*q=11*(2730*q) by ring,Nat.mul_add_mod]
+  have m13 : (30030*q+r)%13 = r%13 := by rw [show 30030*q=13*(2310*q) by ring,Nat.mul_add_mod]
+  simp only [cop,m2,m3,m5,m7,m11,m13]
+
+theorem wheel_succ (t : ℕ) :
+    wheel (t+1)=wheel t+(if cop (t+1) then 1 else 0) := by
+  let r := t%30030
+  let q := t/30030
+  have split : t=30030*q+r := (Nat.div_add_mod t 30030).symm
+  have item := allrows r (Nat.zero_le _) (Nat.mod_lt t (by decide))
+  have step : wheel (r+1)=wheel r+(if cop (r+1) then 1 else 0) := beq_iff_eq.mp item
+  rw [split,Nat.add_assoc,wheel_shift,wheel_shift,cop_shift,step,Nat.add_assoc]
+
+private theorem cop_iff (n : ℕ) : cop n=true ↔ ∀ p ∈ Nat.primesLE 13, ¬ p ∣ n := by
+  have ps : Nat.primesLE 13 = ({2,3,5,7,11,13} : Finset ℕ) := by decide +kernel
+  rw [ps]
+  simp [cop,Nat.dvd_iff_mod_eq_zero]
+
+theorem count_rough (t : ℕ) :
+    ((Icc 1 t).filter (fun n => ∀ p ∈ Nat.primesLE 13, ¬ p ∣ n)).card = wheel t := by
+  induction t with
+  | zero => decide +kernel
+  | succ n ih =>
+    have interval : Icc 1 (n+1) = insert (n+1) (Icc 1 n) := by
+      ext k
+      simp only [mem_Icc,mem_insert]
       omega
-    exact none ⟨_,by have := pf.two_le; omega,bound,pf,Nat.minFac_dvd n⟩
-  · rintro prime ⟨q,_,low,qprime,dv⟩
-    have e := (Nat.prime_dvd_prime_iff_eq qprime prime).mp dv
+    have fresh : n+1 ∉ Icc 1 n := by simp
+    rw [interval,Finset.filter_insert,wheel_succ,←ih]
+    by_cases hp : ∀ p ∈ Nat.primesLE 13, ¬p ∣ n+1
+    · rw [if_pos hp,(cop_iff _).mpr hp]
+      exact Finset.card_insert_of_notMem (fun mem => fresh (Finset.mem_filter.mp mem).1)
+    · have no : cop (n+1)=false := Bool.eq_false_iff.mpr (mt (cop_iff _).mp hp)
+      rw [if_neg hp,no]
+      simp
+
+end ShortPeriod30030
+
+
+/-! The Legendre and Meissel identities below are the public Physbuzz reduction
+for OEIS A247824, itself crediting Daniel Veljjanoski and rleshner. The numerical proof below certifies one of the residual ranks. -/
+open Finset
+namespace CompactRank590Wheel
+
+lemma legendre {ps : List ℕ} (hsort : ps.Pairwise (· > ·)) (hprime : ∀ p ∈ ps, Nat.Prime p)
+    (hcomp : ∀ p ∈ ps, ∀ q, Nat.Prime q → q < p → q ∈ ps) (x : ℕ) :
+    ps.foldr (fun (p : ℕ) (f : ℕ → ℕ) (t : ℕ) => if t < p then (if t = 0 then 0 else 1) else f t - f (t / p)) id x =
+      ((Icc 1 x).filter (fun n => ∀ p ∈ ps, ¬ p ∣ n)).card := by
+  let sieveSet (ps : List ℕ) (x : ℕ) := (Icc 1 x).filter (fun n => ∀ p ∈ ps, ¬ p ∣ n)
+  have mem_sieveSet {ps : List ℕ} {x n : ℕ} :
+      n ∈ sieveSet ps x ↔ (1 ≤ n ∧ n ≤ x) ∧ ∀ p ∈ ps, ¬ p ∣ n := by
+    simp [sieveSet]
+
+  have sieveSet_nil (x : ℕ) : sieveSet [] x = Finset.Icc 1 x := by
+    ext n; simp [sieveSet]
+
+  /- Legendre's recursion step. -/
+  have card_sieveSet_cons {p : ℕ} {ps : List ℕ} (hp : p.Prime) (hps : ∀ q ∈ ps, q.Prime ∧ q ≠ p)
+      (x : ℕ) :
+      (sieveSet (p :: ps) x).card = (sieveSet ps x).card - (sieveSet ps (x / p)).card := by
+    have hsplit : sieveSet (p :: ps) x = (sieveSet ps x).filter (fun n => ¬ p ∣ n) := by
+      ext n; simp [sieveSet, List.mem_cons]; tauto
+    have himage : (sieveSet ps x).filter (fun n => p ∣ n) = (sieveSet ps (x / p)).image (p * ·) := by
+      ext n
+      simp only [Finset.mem_filter, mem_sieveSet, Finset.mem_image]
+      constructor
+      · rintro ⟨⟨⟨h1, hx⟩, hq⟩, ⟨m, rfl⟩⟩
+        refine ⟨m, ⟨⟨?_, ?_⟩, ?_⟩, rfl⟩
+        · rcases Nat.eq_zero_or_pos m with rfl | hm
+          · simp at h1
+          · exact hm
+        · exact (Nat.le_div_iff_mul_le hp.pos).2 (by rw [mul_comm]; exact hx)
+        · intro q hq' hdvd
+          exact hq q hq' (dvd_mul_of_dvd_right hdvd p)
+      · rintro ⟨m, ⟨⟨h1, hm⟩, hq⟩, rfl⟩
+        refine ⟨⟨⟨?_, ?_⟩, ?_⟩, dvd_mul_right p m⟩
+        · exact Nat.one_le_iff_ne_zero.2 (mul_ne_zero hp.ne_zero (by omega))
+        · rw [mul_comm]; exact (Nat.le_div_iff_mul_le hp.pos).1 hm
+        · intro q hq' hdvd
+          obtain ⟨hqp, hqne⟩ := hps q hq'
+          rcases (Nat.Prime.dvd_mul hqp).1 hdvd with h | h
+          · exact hqne ((Nat.prime_dvd_prime_iff_eq hqp hp).1 h)
+          · exact hq q hq' h
+    have hcard := Finset.card_filter_add_card_filter_not (s := sieveSet ps x) (fun n => p ∣ n)
+    rw [himage, Finset.card_image_of_injective _ (mul_right_injective₀ hp.ne_zero)] at hcard
+    rw [hsplit]
     omega
 
-private theorem count_odds (lo len : ℕ) (hlo : 1<lo) :
-    Nat.count Nat.Prime (2*(lo+len)) =
-      Nat.count Nat.Prime (2*lo) + Nat.count (fun i => (2*(lo+i)+1).Prime) len := by
-  induction len with
-  | zero => simp
-  | succ len ih =>
-    have notPrime : ¬(2*(lo+len)).Prime := by
-      intro hp
-      have eq := (Nat.prime_dvd_prime_iff_eq Nat.prime_two hp).mp (dvd_mul_right 2 _)
+  /- Pruning: below `p`, only `1` survives the sieve by all primes less than `p`. -/
+  have card_sieveSet_of_lt {p : ℕ} {ps : List ℕ} (hps : ∀ q ∈ ps, q.Prime)
+      (hcomplete : ∀ q, q.Prime → q < p → q ∈ ps) {x : ℕ} (hx : x < p) :
+      (sieveSet (p :: ps) x).card = if x = 0 then 0 else 1 := by
+    split_ifs with h0
+    · subst h0; simp [sieveSet]
+    · have : sieveSet (p :: ps) x = {1} := by
+        ext n
+        simp only [mem_sieveSet, Finset.mem_singleton, List.mem_cons, forall_eq_or_imp]
+        constructor
+        · rintro ⟨⟨h1, hnx⟩, -, hq⟩
+          by_contra hne
+          have hn1 : n ≠ 1 := hne
+          have hmf := Nat.minFac_prime hn1
+          have hlt : Nat.minFac n < p := lt_of_le_of_lt (Nat.minFac_le (by omega)) (by omega)
+          exact hq _ (hcomplete _ hmf hlt) (Nat.minFac_dvd n)
+        · rintro rfl
+          refine ⟨⟨le_rfl, by omega⟩, ?_, ?_⟩
+          · intro h
+            have := Nat.le_of_dvd one_pos h
+            omega
+          · intro q hq; exact Nat.Prime.not_dvd_one (hps q hq)
+      rw [this, Finset.card_singleton]
+
+  change _ = (sieveSet ps x).card
+  induction ps generalizing x with
+  | nil => simp [sieveSet_nil]
+  | cons p ps ih =>
+    obtain ⟨hgt,hs⟩ := List.pairwise_cons.mp hsort
+    have hp := hprime p List.mem_cons_self
+    have hq (q) (hq : q ∈ ps) := hprime q (List.mem_cons_of_mem p hq)
+    have hc (q) (h : q.Prime) (lt : q < p) : q ∈ ps := by
+      rcases List.mem_cons.mp (hcomp p List.mem_cons_self q h lt) with eq | hm
+      · omega
+      · exact hm
+    have closed (r) (hr : r ∈ ps) (q) (h : q.Prime) (lt : q < r) := hc q h (lt.trans (hgt r hr))
+    simp only [List.foldr_cons]
+    split_ifs with lt zero
+    · rw [card_sieveSet_of_lt hq hc lt, if_pos zero]
+    · rw [card_sieveSet_of_lt hq hc lt, if_neg zero]
+    · rw [card_sieveSet_cons hp (fun q h => ⟨hq q h, (hgt q h).ne⟩), ih hs hq closed, ih hs hq closed]
+
+lemma legendre_range (y x : ℕ) :
+    (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr
+      (fun (p : ℕ) (f : ℕ → ℕ) (t : ℕ) => if t < p then (if t = 0 then 0 else 1) else f t - f (t / p)) id x) =
+    ((Icc 1 x).filter (fun n => ∀ p ∈ Nat.primesLE y, ¬ p ∣ n)).card := by
+  let ps := ((List.range (y+1)).filter (fun p => decide p.Prime)).reverse
+  have mem (p : ℕ) : p ∈ ps ↔ p ∈ Nat.primesLE y := by simp [ps, Nat.mem_primesLE]
+  have hsort : ps.Pairwise (· > ·) := by
+    apply List.pairwise_reverse.mpr
+    exact List.pairwise_lt_range.filter _
+  have e := legendre hsort (fun p hp => Nat.prime_of_mem_primesLE ((mem p).mp hp))
+    (fun p hp q hq hlt => (mem q).mpr (Nat.mem_primesLE.mpr ⟨hlt.le.trans (Nat.le_of_mem_primesLE ((mem p).mp hp)), hq⟩)) x
+  convert e using 1
+  congr 1
+  ext n
+  simp only [mem_filter, mem_Icc, mem]
+
+/-- At a cube-root cutoff, every surviving composite has exactly two prime factors,
+with multiplicity. Sorting the factors makes this parametrization injective. -/
+lemma meissel {x y z : ℕ} (hx : 1 ≤ x) (hy : y ≤ x) (cube : x < (y+1)^3)
+    (sq : x < (z+1)^2) :
+    ((Icc 1 x).filter (fun n => ∀ p ∈ Nat.primesLE y, ¬ p ∣ n)).card +
+      (Nat.primesLE y).card = 1 + (Nat.primesLE x).card +
+      ∑ p ∈ (Nat.primesLE z).filter (y < ·), ((Nat.primesLE (x/p)).filter (p ≤ ·)).card := by
+  classical
+  let R := (Icc 1 x).filter (fun n => ∀ p ∈ Nat.primesLE y, ¬ p ∣ n)
+  let T := R.filter (fun n => n ≠ 1 ∧ ¬n.Prime)
+  let B := (Nat.primesLE z).filter (y < ·)
+  let Q (p : ℕ) := (Nat.primesLE (x/p)).filter (p ≤ ·)
+  have memR (n) : n ∈ R ↔ (1 ≤ n ∧ n ≤ x) ∧ ∀ p ∈ Nat.primesLE y, ¬ p ∣ n := by simp [R]
+  have memT (n) : n ∈ T ↔ n ∈ R ∧ n ≠ 1 ∧ ¬n.Prime := by simp [T]
+  have memB (p) : p ∈ B ↔ (p ≤ z ∧ p.Prime) ∧ y < p := by simp [B, Nat.mem_primesLE]
+  have memQ (p q) : q ∈ Q p ↔ (q ≤ x/p ∧ q.Prime) ∧ p ≤ q := by simp [Q, Nat.mem_primesLE]
+  have least {p q : ℕ} (hp : p.Prime) (hq : q.Prime) (pq : p ≤ q) : (p*q).minFac = p := by
+    have hn : p*q ≠ 1 := by have := hp.two_le; have := hq.two_le; nlinarith
+    have hm := Nat.minFac_prime hn
+    apply le_antisymm (Nat.minFac_le_of_dvd hp.two_le (dvd_mul_right p q))
+    rcases hm.dvd_mul.mp (Nat.minFac_dvd (p*q)) with a | b
+    · exact ((Nat.prime_dvd_prime_iff_eq hm hp).mp a).symm.le
+    · exact pq.trans_eq ((Nat.prime_dvd_prime_iff_eq hm hq).mp b).symm
+  have pair : (B.sigma Q).card = T.card := by
+    apply card_bij (fun a _ => a.1 * a.2)
+    · intro ⟨p,q⟩ h
+      obtain ⟨hb,hq⟩ := mem_sigma.mp h
+      obtain ⟨⟨_,pp⟩,yp⟩ := (memB p).mp hb
+      obtain ⟨⟨ub,qp⟩,ord⟩ := (memQ p q).mp hq
+      have pos := Nat.mul_pos pp.pos qp.pos
+      have bound : p*q ≤ x := by simpa [mul_comm] using (Nat.le_div_iff_mul_le pp.pos).mp ub
+      apply (memT _).mpr
+      refine ⟨(memR _).mpr ⟨⟨pos,bound⟩, ?_⟩, ?_, ?_⟩
+      · intro r hr hd
+        obtain ⟨ry,rp⟩ := Nat.mem_primesLE.mp hr
+        rcases rp.dvd_mul.mp hd with a | b
+        · have := (Nat.prime_dvd_prime_iff_eq rp pp).mp a; omega
+        · have := (Nat.prime_dvd_prime_iff_eq rp qp).mp b; omega
+      · have := pp.two_le; have := qp.two_le; dsimp; nlinarith
+      · intro prime
+        have := (Nat.prime_dvd_prime_iff_eq pp prime).mp (dvd_mul_right p q)
+        have := pp.two_le; have := qp.two_le; dsimp at *; nlinarith
+    · intro ⟨p,q⟩ ha ⟨r,s⟩ hb eq
+      obtain ⟨ha,hq⟩ := mem_sigma.mp ha
+      obtain ⟨hb,hs⟩ := mem_sigma.mp hb
+      obtain ⟨⟨_,pp⟩,_⟩ := (memB p).mp ha
+      obtain ⟨⟨_,rp⟩,_⟩ := (memB r).mp hb
+      obtain ⟨⟨_,qp⟩,a⟩ := (memQ p q).mp hq
+      obtain ⟨⟨_,sp⟩,b⟩ := (memQ r s).mp hs
+      change p*q=r*s at eq
+      have same := (least pp qp a).symm.trans ((congrArg Nat.minFac eq).trans (least rp sp b))
+      subst r
+      obtain rfl := Nat.eq_of_mul_eq_mul_left pp.pos eq
+      rfl
+    · intro n hn
+      obtain ⟨hr,ne,np⟩ := (memT n).mp hn
+      obtain ⟨⟨pos,bound⟩,rough⟩ := (memR n).mp hr
+      let p := n.minFac
+      let q := n / p
+      have pp : p.Prime := Nat.minFac_prime ne
+      have product : p*q = n := Nat.mul_div_cancel' (Nat.minFac_dvd n)
+      have ord : p ≤ q := Nat.minFac_le_div pos np
+      have yp : y < p := by
+        by_contra! h
+        exact rough _ (Nat.mem_primesLE.mpr ⟨h,pp⟩) (Nat.minFac_dvd n)
+      have qp : q.Prime := by
+        by_contra hq
+        have qpos : 0 < q := pp.pos.trans_le ord
+        have qq := Nat.minFac_sq_le_self qpos hq
+        have qne : q ≠ 1 := by have := pp.two_le; omega
+        have rprime := Nat.minFac_prime qne
+        have yr : y < q.minFac := by
+          by_contra! h
+          apply rough _ (Nat.mem_primesLE.mpr ⟨h,rprime⟩)
+          rw [← product]
+          exact dvd_mul_of_dvd_right (Nat.minFac_dvd q) _
+        have b := Nat.mul_le_mul (show y+1 ≤ p by omega)
+          (le_trans (Nat.pow_le_pow_left (show y+1 ≤ q.minFac by omega) 2) qq)
+        nlinarith only [product,b,bound,cube]
+      have pz : p ≤ z := by
+        by_contra! h
+        have a := Nat.mul_le_mul (show z+1≤p by omega) (show z+1≤q by omega)
+        nlinarith only [product,a,sq,bound]
+      refine ⟨⟨p,q⟩, mem_sigma.mpr ⟨(memB _).mpr ⟨⟨pz,pp⟩,yp⟩,
+        (memQ _ _).mpr ⟨⟨(Nat.le_div_iff_mul_le pp.pos).mpr ?_,qp⟩,ord⟩⟩, product⟩
+      simpa [mul_comm,product] using (product.le.trans bound)
+  have primepart : R.filter Nat.Prime = (Nat.primesLE x).filter (fun n => ¬ n ≤ y) := by
+    ext n
+    simp only [mem_filter,memR,Nat.mem_primesLE]
+    constructor
+    · rintro ⟨⟨⟨_,ub⟩,r⟩,np⟩
+      exact ⟨⟨ub,np⟩,fun h => r n ⟨h,np⟩ (dvd_refl n)⟩
+    · rintro ⟨⟨ub,np⟩,gt⟩
+      refine ⟨⟨⟨np.one_le,ub⟩,fun p hp hd => ?_⟩, np⟩
+      exact gt (((Nat.prime_dvd_prime_iff_eq hp.2 np).mp hd) ▸ hp.1)
+  have low : (Nat.primesLE x).filter (· ≤ y) = Nat.primesLE y := by
+    ext n
+    simp only [mem_filter,Nat.mem_primesLE]
+    exact ⟨fun h => ⟨h.2,h.1.2⟩, fun h => ⟨⟨h.1.trans hy,h.2⟩,h.1⟩⟩
+  have other : R.filter (fun n => ¬n.Prime) = insert 1 T := by
+    ext n
+    simp only [mem_filter,mem_insert,memT]
+    constructor
+    · rintro ⟨hr,hp⟩; by_cases h : n=1
+      · exact Or.inl h
+      · exact Or.inr ⟨hr,h,hp⟩
+    · rintro (rfl | ⟨hr,_,hp⟩)
+      · exact ⟨(memR _).mpr ⟨⟨le_rfl,hx⟩,fun p hp => (Nat.prime_of_mem_primesLE hp).not_dvd_one⟩,Nat.not_prime_one⟩
+      · exact ⟨hr,hp⟩
+  have one : 1 ∉ T := fun h => ((memT 1).mp h).2.1 rfl
+  have v := card_filter_add_card_filter_not (s:=R) Nat.Prime
+  have w := card_filter_add_card_filter_not (s:=Nat.primesLE x) (· ≤ y)
+  rw [primepart,other,card_insert_of_notMem one] at v
+  rw [low] at w
+  rw [card_sigma] at pair
+  change R.card + _ = 1 + _ + ∑ p ∈ B, (Q p).card
+  omega
+
+/-- Interval subtraction evaluates each row of the semiprime count using only ordinary prime counts. -/
+lemma prime_row {p t : ℕ} (pos : 0 < p) (le : p ≤ t) :
+    ((Nat.primesLE t).filter (p ≤ ·)).card = Nat.primeCounting t - Nat.primeCounting (p-1) := by
+  have eq : (Nat.primesLE t).filter (fun n => ¬p ≤ n) = Nat.primesLE (p-1) := by
+    ext n
+    simp only [mem_filter,Nat.mem_primesLE]
+    constructor
+    · rintro ⟨⟨_,pr⟩,lt⟩; exact ⟨by omega,pr⟩
+    · rintro ⟨ub,pr⟩; exact ⟨⟨by omega,pr⟩,by omega⟩
+  have h := card_filter_add_card_filter_not (s:=Nat.primesLE t) (p ≤ ·)
+  rw [eq, Nat.primesLE_card_eq_primeCounting, Nat.primesLE_card_eq_primeCounting] at h
+  omega
+
+lemma rank_of_parts {x y z a b r : ℕ} (hx : 1 ≤ x) (hy : y ≤ x) (cube : x < (y+1)^3)
+    (sq : x < (z+1)^2) (zs : z*z ≤ x)
+    (sieved : (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr
+      (fun (p : ℕ) (f : ℕ → ℕ) (t : ℕ) => if t < p then (if t = 0 then 0 else 1) else f t - f (t / p)) id x) +
+      (Nat.primesLE y).card = a)
+    (pairs : (∑ p ∈ (Nat.primesLE z).filter (y < ·), (Nat.primeCounting (x/p) - Nat.primeCounting (p-1))) = b)
+    (result : 1+r+b = a) : Nat.primeCounting x = r := by
+  have e := meissel hx hy cube sq
+  have row (p : ℕ) (hp : p ∈ (Nat.primesLE z).filter (y < ·)) := by
+    have bound := Nat.le_of_mem_primesLE (mem_filter.mp hp).1
+    have pos := (Nat.prime_of_mem_primesLE (mem_filter.mp hp).1).pos
+    exact prime_row pos ((Nat.le_div_iff_mul_le pos).mpr ((Nat.mul_le_mul bound bound).trans zs))
+  rw [legendre_range] at sieved
+  rw [sum_congr rfl row, pairs, Nat.primesLE_card_eq_primeCounting x] at e
+  omega
+
+def advance (p : ℕ) (f : ℕ → ℕ) (x : ℕ) :=
+  if x < p then (if x=0 then 0 else 1) else f x - f (x/p)
+
+private def evalPhi (table : ℕ → ℕ) : List ℕ → ℕ → ℕ
+  | [], t => t
+  | p :: ps, t => if p=13 then ShortPeriod30030.wheel t else if t < p then (if t=0 then 0 else 1) else
+      if t < (p+1)^2 then 1 + table t - table p else
+        evalPhi table ps t - evalPhi table ps (t/p)
+
+private theorem square_cut {p t : ℕ} (hp : 0 < p) (pt : p ≤ t) (square : t < (p+1)^2) :
+    (((List.range (p+1)).filter (fun n => decide n.Prime)).reverse.foldr advance id) t +
+      Nat.primeCounting p = 1 + Nat.primeCounting t := by
+  have cube : t < (p+1)^3 :=
+    lt_of_lt_of_le square (Nat.pow_le_pow_right (by omega) (by decide : 2 ≤ 3))
+  have empty : (Nat.primesLE p).filter (p < ·) = ∅ := by
+    apply Finset.eq_empty_iff_forall_notMem.mpr
+    intro n hn
+    exact (not_lt_of_ge (Nat.le_of_mem_primesLE (Finset.mem_filter.mp hn).1))
+      (Finset.mem_filter.mp hn).2
+  have h := meissel (x:=t) (y:=p) (z:=p) (by omega) pt cube square
+  simp only [empty,Finset.sum_empty,Nat.add_zero,Nat.primesLE_card_eq_primeCounting] at h
+  rw [←legendre_range] at h
+  exact h
+
+private theorem refine_row {bound p : ℕ} (tab : ℕ → ℕ) (ok : ∀ t, t ≤ bound → tab t = Nat.primeCounting t)
+    (ps : List ℕ) (lst : ((List.range (p+1)).filter (fun n => decide n.Prime)).reverse = p::ps)
+    (prev : ∀ t, ps.foldr advance id t = evalPhi tab ps t)
+    (pos : 0 < p) (cap : (p+1)^2 ≤ bound+1) : ∀ t,
+    (p::ps).foldr advance id t = evalPhi tab (p::ps) t := by
+  intro t
+  by_cases hbase : p=13
+  · subst p
+    have val : (13::ps).foldr advance id t = ShortPeriod30030.wheel t := by
+      rw [←lst]
+      exact (legendre_range 13 t).trans (ShortPeriod30030.count_rough t)
+    simpa [evalPhi] using val
+  by_cases sm : t < p
+  · simp [List.foldr_cons,advance,evalPhi,hbase,sm]
+  · by_cases short : t < (p+1)^2
+    · have h := square_cut pos (by omega : p ≤ t) short
+      rw [lst] at h
+      rw [evalPhi,if_neg hbase,if_neg sm,if_pos short,ok t (by omega),ok p (by omega)]
       omega
-    rw [show 2*(lo+(len+1))=(2*(lo+len)+1)+1 by omega, Nat.count_succ,
-      Nat.count_succ _ (2*(lo+len)), if_neg notPrime, Nat.add_zero, ih, Nat.count_succ]
-    omega
-private def groupData (lo len : ℕ) : List ℕ :=
-  (List.range' lo len).filter (fun q => decide (2 < q ∧ baseLeast q=q))
+    · simp only [List.foldr_cons,advance,evalPhi,if_neg hbase,if_neg sm,if_neg short,prev]
 
-private def g0 : List ℕ := [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307, 311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389, 397, 401, 409, 419, 421, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487, 491, 499, 503, 509]
-private def g1 : List ℕ := [521, 523, 541, 547, 557, 563, 569, 571, 577, 587, 593, 599, 601, 607, 613, 617, 619, 631, 641, 643, 647, 653, 659, 661, 673, 677, 683, 691, 701, 709, 719, 727, 733, 739, 743, 751, 757, 761, 769, 773, 787, 797, 809, 811, 821, 823, 827, 829, 839, 853, 857, 859, 863, 877, 881, 883, 887, 907, 911, 919, 929, 937, 941, 947, 953, 967, 971, 977, 983, 991, 997, 1009, 1013, 1019, 1021]
-private def g2 : List ℕ := [1031, 1033, 1039, 1049, 1051, 1061, 1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123, 1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213, 1217, 1223, 1229, 1231, 1237, 1249, 1259, 1277, 1279, 1283, 1289, 1291, 1297, 1301, 1303, 1307, 1319, 1321, 1327, 1361, 1367, 1373, 1381, 1399, 1409, 1423, 1427, 1429, 1433, 1439, 1447, 1451, 1453, 1459, 1471, 1481, 1483, 1487, 1489, 1493, 1499, 1511, 1523, 1531]
-private def g3 : List ℕ := [1543, 1549, 1553, 1559, 1567, 1571, 1579, 1583, 1597, 1601, 1607, 1609, 1613, 1619, 1621, 1627, 1637, 1657, 1663, 1667, 1669, 1693, 1697, 1699, 1709, 1721, 1723, 1733, 1741, 1747, 1753, 1759, 1777, 1783, 1787, 1789, 1801, 1811, 1823, 1831, 1847, 1861, 1867, 1871, 1873, 1877, 1879, 1889, 1901, 1907, 1913, 1931, 1933, 1949, 1951, 1973, 1979, 1987, 1993, 1997, 1999, 2003, 2011, 2017, 2027, 2029, 2039]
-private def g4 : List ℕ := [2053, 2063, 2069, 2081, 2083, 2087, 2089, 2099, 2111, 2113, 2129, 2131, 2137, 2141, 2143, 2153, 2161, 2179, 2203, 2207, 2213, 2221, 2237, 2239, 2243, 2251, 2267, 2269, 2273, 2281, 2287, 2293, 2297, 2309, 2311, 2333, 2339, 2341, 2347, 2351, 2357, 2371, 2377, 2381, 2383, 2389, 2393, 2399, 2411, 2417, 2423, 2437, 2441, 2447, 2459, 2467, 2473, 2477, 2503, 2521, 2531, 2539, 2543, 2549, 2551, 2557]
-private def g5 : List ℕ := [2579, 2591, 2593, 2609, 2617, 2621, 2633, 2647, 2657, 2659, 2663, 2671, 2677, 2683, 2687, 2689, 2693, 2699, 2707, 2711, 2713, 2719, 2729, 2731, 2741, 2749, 2753, 2767, 2777, 2789, 2791, 2797, 2801, 2803, 2819, 2833, 2837, 2843, 2851, 2857, 2861, 2879, 2887, 2897, 2903, 2909, 2917, 2927, 2939, 2953, 2957, 2963, 2969, 2971, 2999, 3001, 3011, 3019, 3023, 3037, 3041, 3049, 3061, 3067]
-private def g6 : List ℕ := [3079, 3083, 3089, 3109, 3119, 3121, 3137, 3163, 3167, 3169, 3181, 3187, 3191, 3203, 3209, 3217, 3221, 3229, 3251, 3253, 3257, 3259, 3271, 3299, 3301, 3307, 3313, 3319, 3323, 3329, 3331, 3343, 3347, 3359, 3361, 3371, 3373, 3389, 3391, 3407, 3413, 3433, 3449, 3457, 3461, 3463, 3467, 3469, 3491, 3499, 3511, 3517, 3527, 3529, 3533, 3539, 3541, 3547, 3557, 3559, 3571, 3581, 3583]
-private def g7 : List ℕ := [3593, 3607, 3613, 3617, 3623, 3631, 3637, 3643, 3659, 3671, 3673, 3677, 3691, 3697, 3701, 3709, 3719, 3727, 3733, 3739, 3761, 3767, 3769, 3779, 3793, 3797, 3803, 3821, 3823, 3833, 3847, 3851, 3853, 3863, 3877, 3881, 3889, 3907, 3911, 3917, 3919, 3923, 3929, 3931, 3943, 3947, 3967, 3989, 4001, 4003, 4007, 4013, 4019, 4021, 4027, 4049, 4051, 4057, 4073, 4079, 4091, 4093]
-private def g8 : List ℕ := [4099, 4111, 4127, 4129, 4133, 4139, 4153, 4157, 4159, 4177, 4201, 4211, 4217, 4219, 4229, 4231, 4241, 4243, 4253, 4259, 4261, 4271, 4273, 4283, 4289, 4297, 4327, 4337, 4339, 4349, 4357, 4363, 4373, 4391, 4397, 4409, 4421, 4423, 4441, 4447, 4451, 4457, 4463, 4481, 4483, 4493, 4507, 4513, 4517, 4519, 4523, 4547, 4549, 4561, 4567, 4583, 4591, 4597, 4603]
-private def g9 : List ℕ := [4621, 4637, 4639, 4643, 4649, 4651, 4657, 4663, 4673, 4679, 4691, 4703, 4721, 4723, 4729, 4733, 4751, 4759, 4783, 4787, 4789, 4793, 4799, 4801, 4813, 4817, 4831, 4861, 4871, 4877, 4889, 4903, 4909, 4919, 4931, 4933, 4937, 4943, 4951, 4957, 4967, 4969, 4973, 4987, 4993, 4999, 5003, 5009, 5011, 5021, 5023, 5039, 5051, 5059, 5077, 5081, 5087, 5099, 5101, 5107, 5113, 5119]
-private def g10 : List ℕ := [5147, 5153, 5167, 5171, 5179, 5189, 5197, 5209, 5227, 5231, 5233, 5237, 5261, 5273, 5279, 5281, 5297, 5303, 5309, 5323, 5333, 5347, 5351, 5381, 5387, 5393, 5399, 5407, 5413, 5417, 5419, 5431, 5437, 5441, 5443, 5449, 5471, 5477, 5479, 5483, 5501, 5503, 5507, 5519, 5521, 5527, 5531, 5557, 5563, 5569, 5573, 5581, 5591, 5623]
-private def g11 : List ℕ := [5639, 5641, 5647, 5651, 5653, 5657, 5659, 5669, 5683, 5689, 5693, 5701, 5711, 5717, 5737, 5741, 5743, 5749, 5779, 5783, 5791, 5801, 5807, 5813, 5821, 5827, 5839, 5843, 5849, 5851, 5857, 5861, 5867, 5869, 5879, 5881, 5897, 5903, 5923, 5927, 5939, 5953, 5981, 5987, 6007, 6011, 6029, 6037, 6043, 6047, 6053, 6067, 6073, 6079, 6089, 6091, 6101, 6113, 6121, 6131, 6133, 6143]
-private def g12 : List ℕ := [6151, 6163, 6173, 6197, 6199, 6203, 6211, 6217, 6221, 6229, 6247, 6257, 6263, 6269, 6271, 6277, 6287, 6299, 6301, 6311, 6317, 6323, 6329, 6337, 6343, 6353, 6359, 6361, 6367, 6373, 6379, 6389, 6397, 6421, 6427, 6449, 6451, 6469, 6473, 6481, 6491, 6521, 6529, 6547, 6551, 6553, 6563, 6569, 6571, 6577, 6581, 6599, 6607, 6619, 6637, 6653]
-private def g13 : List ℕ := [6659, 6661, 6673, 6679, 6689, 6691, 6701, 6703, 6709, 6719, 6733, 6737, 6761, 6763, 6779, 6781, 6791, 6793, 6803, 6823, 6827, 6829, 6833, 6841, 6857, 6863, 6869, 6871, 6883, 6899, 6907, 6911, 6917, 6947, 6949, 6959, 6961, 6967, 6971, 6977, 6983, 6991, 6997, 7001, 7013, 7019, 7027, 7039, 7043, 7057, 7069, 7079, 7103, 7109, 7121, 7127, 7129, 7151, 7159]
-private def g14 : List ℕ := [7177, 7187, 7193, 7207, 7211, 7213, 7219, 7229, 7237, 7243, 7247, 7253, 7283, 7297, 7307, 7309, 7321, 7331, 7333, 7349, 7351, 7369, 7393, 7411, 7417, 7433, 7451, 7457, 7459, 7477, 7481, 7487, 7489, 7499, 7507, 7517, 7523, 7529, 7537, 7541, 7547, 7549, 7559, 7561, 7573, 7577, 7583, 7589, 7591, 7603, 7607, 7621, 7639, 7643, 7649, 7669, 7673]
-private def g15 : List ℕ := [7681, 7687, 7691, 7699, 7703, 7717, 7723, 7727, 7741, 7753, 7757, 7759, 7789, 7793, 7817, 7823, 7829, 7841, 7853, 7867, 7873, 7877, 7879, 7883, 7901, 7907, 7919, 7927, 7933, 7937, 7949, 7951, 7963, 7993, 8009, 8011, 8017, 8039, 8053, 8059, 8069, 8081, 8087, 8089, 8093, 8101, 8111, 8117, 8123, 8147, 8161, 8167, 8171, 8179, 8191]
-private def g16 : List ℕ := [8209, 8219, 8221, 8231, 8233, 8237, 8243, 8263, 8269, 8273, 8287, 8291, 8293, 8297, 8311, 8317, 8329, 8353, 8363, 8369, 8377, 8387, 8389, 8419, 8423, 8429, 8431, 8443, 8447, 8461, 8467, 8501, 8513, 8521, 8527, 8537, 8539, 8543, 8563, 8573, 8581, 8597, 8599, 8609, 8623, 8627, 8629, 8641, 8647, 8663, 8669, 8677, 8681, 8689, 8693, 8699]
-private def g17 : List ℕ := [8707, 8713, 8719, 8731, 8737, 8741, 8747, 8753, 8761, 8779, 8783, 8803, 8807, 8819, 8821, 8831, 8837, 8839, 8849, 8861, 8863, 8867, 8887, 8893, 8923, 8929, 8933, 8941, 8951, 8963, 8969, 8971, 8999, 9001, 9007, 9011, 9013, 9029, 9041, 9043, 9049, 9059, 9067, 9091, 9103, 9109, 9127, 9133, 9137, 9151, 9157, 9161, 9173, 9181, 9187, 9199, 9203, 9209]
-private def g18 : List ℕ := [9221, 9227, 9239, 9241, 9257, 9277, 9281, 9283, 9293, 9311, 9319, 9323, 9337, 9341, 9343, 9349, 9371, 9377, 9391, 9397, 9403, 9413, 9419, 9421, 9431, 9433, 9437, 9439, 9461, 9463, 9467, 9473, 9479, 9491, 9497, 9511, 9521, 9533, 9539, 9547, 9551, 9587, 9601, 9613, 9619, 9623, 9629, 9631, 9643, 9649, 9661, 9677, 9679, 9689, 9697, 9719, 9721]
-private def g19 : List ℕ := [9733, 9739, 9743, 9749, 9767, 9769, 9781, 9787, 9791, 9803, 9811, 9817, 9829, 9833, 9839, 9851, 9857, 9859, 9871, 9883, 9887, 9901, 9907, 9923, 9929, 9931, 9941, 9949, 9967, 9973, 10007, 10009, 10037, 10039, 10061, 10067, 10069, 10079, 10091, 10093, 10099, 10103, 10111, 10133, 10139, 10141, 10151, 10159, 10163, 10169, 10177, 10181, 10193, 10211, 10223]
-private def g20 : List ℕ := [10243, 10247, 10253, 10259, 10267, 10271, 10273, 10289, 10301, 10303, 10313, 10321, 10331, 10333, 10337, 10343, 10357, 10369, 10391, 10399, 10427, 10429, 10433, 10453, 10457, 10459, 10463, 10477, 10487, 10499, 10501, 10513, 10529, 10531, 10559, 10567, 10589, 10597, 10601, 10607, 10613, 10627, 10631, 10639, 10651, 10657, 10663, 10667, 10687, 10691, 10709, 10711, 10723, 10729, 10733, 10739]
-private def g21 : List ℕ := [10753, 10771, 10781, 10789, 10799, 10831, 10837, 10847, 10853, 10859, 10861, 10867, 10883, 10889, 10891, 10903, 10909, 10937, 10939, 10949, 10957, 10973, 10979, 10987, 10993, 11003, 11027, 11047, 11057, 11059, 11069, 11071, 11083, 11087, 11093, 11113, 11117, 11119, 11131, 11149, 11159, 11161, 11171, 11173, 11177, 11197, 11213, 11239, 11243, 11251, 11257, 11261]
-private def g22 : List ℕ := [11273, 11279, 11287, 11299, 11311, 11317, 11321, 11329, 11351, 11353, 11369, 11383, 11393, 11399, 11411, 11423, 11437, 11443, 11447, 11467, 11471, 11483, 11489, 11491, 11497, 11503, 11519, 11527, 11549, 11551, 11579, 11587, 11593, 11597, 11617, 11621, 11633, 11657, 11677, 11681, 11689, 11699, 11701, 11717, 11719, 11731, 11743]
-private def g23 : List ℕ := [11777, 11779, 11783, 11789, 11801, 11807, 11813, 11821, 11827, 11831, 11833, 11839, 11863, 11867, 11887, 11897, 11903, 11909, 11923, 11927, 11933, 11939, 11941, 11953, 11959, 11969, 11971, 11981, 11987, 12007, 12011, 12037, 12041, 12043, 12049, 12071, 12073, 12097, 12101, 12107, 12109, 12113, 12119, 12143, 12149, 12157, 12161, 12163, 12197, 12203, 12211, 12227, 12239, 12241, 12251, 12253, 12263, 12269, 12277, 12281]
-private def g24 : List ℕ := [12289, 12301, 12323, 12329, 12343, 12347, 12373, 12377, 12379, 12391, 12401, 12409, 12413, 12421, 12433, 12437, 12451, 12457, 12473, 12479, 12487, 12491, 12497, 12503, 12511, 12517, 12527, 12539, 12541, 12547, 12553, 12569, 12577, 12583, 12589, 12601, 12611, 12613, 12619, 12637, 12641, 12647, 12653, 12659, 12671, 12689, 12697, 12703, 12713, 12721, 12739, 12743, 12757, 12763, 12781, 12791, 12799]
-private def g25 : List ℕ := [12809, 12821, 12823, 12829, 12841, 12853, 12889, 12893, 12899, 12907, 12911, 12917, 12919, 12923, 12941, 12953, 12959, 12967, 12973, 12979, 12983, 13001, 13003, 13007, 13009, 13033, 13037, 13043, 13049, 13063, 13093, 13099, 13103, 13109, 13121, 13127, 13147, 13151, 13159, 13163, 13171, 13177, 13183, 13187, 13217, 13219, 13229, 13241, 13249, 13259, 13267, 13291, 13297, 13309]
-private def g26 : List ℕ := [13313, 13327, 13331, 13337, 13339, 13367, 13381, 13397, 13399, 13411, 13417, 13421, 13441, 13451, 13457, 13463, 13469, 13477, 13487, 13499, 13513, 13523, 13537, 13553, 13567, 13577, 13591, 13597, 13613, 13619, 13627, 13633, 13649, 13669, 13679, 13681, 13687, 13691, 13693, 13697, 13709, 13711, 13721, 13723, 13729, 13751, 13757, 13759, 13763, 13781, 13789, 13799, 13807]
-private def g27 : List ℕ := [13829, 13831, 13841, 13859, 13873, 13877, 13879, 13883, 13901, 13903, 13907, 13913, 13921, 13931, 13933, 13963, 13967, 13997, 13999, 14009, 14011, 14029, 14033, 14051, 14057, 14071, 14081, 14083, 14087, 14107, 14143, 14149, 14153, 14159, 14173, 14177, 14197, 14207, 14221, 14243, 14249, 14251, 14281, 14293, 14303, 14321, 14323, 14327]
-private def g28 : List ℕ := [14341, 14347, 14369, 14387, 14389, 14401, 14407, 14411, 14419, 14423, 14431, 14437, 14447, 14449, 14461, 14479, 14489, 14503, 14519, 14533, 14537, 14543, 14549, 14551, 14557, 14561, 14563, 14591, 14593, 14621, 14627, 14629, 14633, 14639, 14653, 14657, 14669, 14683, 14699, 14713, 14717, 14723, 14731, 14737, 14741, 14747, 14753, 14759, 14767, 14771, 14779, 14783, 14797, 14813, 14821, 14827, 14831, 14843]
-private def g29 : List ℕ := [14851, 14867, 14869, 14879, 14887, 14891, 14897, 14923, 14929, 14939, 14947, 14951, 14957, 14969, 14983, 15013, 15017, 15031, 15053, 15061, 15073, 15077, 15083, 15091, 15101, 15107, 15121, 15131, 15137, 15139, 15149, 15161, 15173, 15187, 15193, 15199, 15217, 15227, 15233, 15241, 15259, 15263, 15269, 15271, 15277, 15287, 15289, 15299, 15307, 15313, 15319, 15329, 15331, 15349, 15359]
-private def g30 : List ℕ := [15361, 15373, 15377, 15383, 15391, 15401, 15413, 15427, 15439, 15443, 15451, 15461, 15467, 15473, 15493, 15497, 15511, 15527, 15541, 15551, 15559, 15569, 15581, 15583, 15601, 15607, 15619, 15629, 15641, 15643, 15647, 15649, 15661, 15667, 15671, 15679, 15683, 15727, 15731, 15733, 15737, 15739, 15749, 15761, 15767, 15773, 15787, 15791, 15797, 15803, 15809, 15817, 15823, 15859]
-private def g31 : List ℕ := [15877, 15881, 15887, 15889, 15901, 15907, 15913, 15919, 15923, 15937, 15959, 15971, 15973, 15991, 16001, 16007, 16033, 16057, 16061, 16063, 16067, 16069, 16073, 16087, 16091, 16097, 16103, 16111, 16127, 16139, 16141, 16183, 16187, 16189, 16193, 16217, 16223, 16229, 16231, 16249, 16253, 16267, 16273, 16301, 16319, 16333, 16339, 16349, 16361, 16363, 16369, 16381]
-private def g32 : List ℕ := [16411, 16417, 16421, 16427, 16433, 16447, 16451, 16453, 16477, 16481, 16487, 16493, 16519, 16529, 16547, 16553, 16561, 16567, 16573, 16603, 16607, 16619, 16631, 16633, 16649, 16651, 16657, 16661, 16673, 16691, 16693, 16699, 16703, 16729, 16741, 16747, 16759, 16763, 16787, 16811, 16823, 16829, 16831, 16843, 16871, 16879, 16883, 16889]
-private def g33 : List ℕ := [16901, 16903, 16921, 16927, 16931, 16937, 16943, 16963, 16979, 16981, 16987, 16993, 17011, 17021, 17027, 17029, 17033, 17041, 17047, 17053, 17077, 17093, 17099, 17107, 17117, 17123, 17137, 17159, 17167, 17183, 17189, 17191, 17203, 17207, 17209, 17231, 17239, 17257, 17291, 17293, 17299, 17317, 17321, 17327, 17333, 17341, 17351, 17359, 17377, 17383, 17387, 17389, 17393, 17401]
-private def g34 : List ℕ := [17417, 17419, 17431, 17443, 17449, 17467, 17471, 17477, 17483, 17489, 17491, 17497, 17509, 17519, 17539, 17551, 17569, 17573, 17579, 17581, 17597, 17599, 17609, 17623, 17627, 17657, 17659, 17669, 17681, 17683, 17707, 17713, 17729, 17737, 17747, 17749, 17761, 17783, 17789, 17791, 17807, 17827, 17837, 17839, 17851, 17863, 17881, 17891, 17903, 17909, 17911]
-private def g35 : List ℕ := [17921, 17923, 17929, 17939, 17957, 17959, 17971, 17977, 17981, 17987, 17989, 18013, 18041, 18043, 18047, 18049, 18059, 18061, 18077, 18089, 18097, 18119, 18121, 18127, 18131, 18133, 18143, 18149, 18169, 18181, 18191, 18199, 18211, 18217, 18223, 18229, 18233, 18251, 18253, 18257, 18269, 18287, 18289, 18301, 18307, 18311, 18313, 18329, 18341, 18353, 18367, 18371, 18379, 18397, 18401, 18413, 18427]
-private def g36 : List ℕ := [18433, 18439, 18443, 18451, 18457, 18461, 18481, 18493, 18503, 18517, 18521, 18523, 18539, 18541, 18553, 18583, 18587, 18593, 18617, 18637, 18661, 18671, 18679, 18691, 18701, 18713, 18719, 18731, 18743, 18749, 18757, 18773, 18787, 18793, 18797, 18803, 18839, 18859, 18869, 18899, 18911, 18913, 18917, 18919]
-private def g37 : List ℕ := [18947, 18959, 18973, 18979, 19001, 19009, 19013, 19031, 19037, 19051, 19069, 19073, 19079, 19081, 19087, 19121, 19139, 19141, 19157, 19163, 19181, 19183, 19207, 19211, 19213, 19219, 19231, 19237, 19249, 19259, 19267, 19273, 19289, 19301, 19309, 19319, 19333, 19373, 19379, 19381, 19387, 19391, 19403, 19417, 19421, 19423, 19427, 19429, 19433, 19441, 19447]
-private def g38 : List ℕ := [19457, 19463, 19469, 19471, 19477, 19483, 19489, 19501, 19507, 19531, 19541, 19543, 19553, 19559, 19571, 19577, 19583, 19597, 19603, 19609, 19661, 19681, 19687, 19697, 19699, 19709, 19717, 19727, 19739, 19751, 19753, 19759, 19763, 19777, 19793, 19801, 19813, 19819, 19841, 19843, 19853, 19861, 19867, 19889, 19891, 19913, 19919, 19927, 19937, 19949, 19961, 19963]
-private def g39 : List ℕ := [19973, 19979, 19991, 19993, 19997, 20011, 20021, 20023, 20029, 20047, 20051, 20063, 20071, 20089, 20101, 20107, 20113, 20117, 20123, 20129, 20143, 20147, 20149, 20161, 20173, 20177, 20183, 20201, 20219, 20231, 20233, 20249, 20261, 20269, 20287, 20297, 20323, 20327, 20333, 20341, 20347, 20353, 20357, 20359, 20369, 20389, 20393, 20399, 20407, 20411, 20431, 20441, 20443, 20477, 20479]
-private def g40 : List ℕ := [20483, 20507, 20509, 20521, 20533, 20543, 20549, 20551, 20563, 20593, 20599, 20611, 20627, 20639, 20641, 20663, 20681, 20693, 20707, 20717, 20719, 20731, 20743, 20747, 20749, 20753, 20759, 20771, 20773, 20789, 20807, 20809, 20849, 20857, 20873, 20879, 20887, 20897, 20899, 20903, 20921, 20929, 20939, 20947, 20959, 20963, 20981, 20983]
-private def g41 : List ℕ := [21001, 21011, 21013, 21017, 21019, 21023, 21031, 21059, 21061, 21067, 21089, 21101, 21107, 21121, 21139, 21143, 21149, 21157, 21163, 21169, 21179, 21187, 21191, 21193, 21211, 21221, 21227, 21247, 21269, 21277, 21283, 21313, 21317, 21319, 21323, 21341, 21347, 21377, 21379, 21383, 21391, 21397, 21401, 21407, 21419, 21433, 21467, 21481, 21487, 21491, 21493, 21499, 21503]
-private def g42 : List ℕ := [21517, 21521, 21523, 21529, 21557, 21559, 21563, 21569, 21577, 21587, 21589, 21599, 21601, 21611, 21613, 21617, 21647, 21649, 21661, 21673, 21683, 21701, 21713, 21727, 21737, 21739, 21751, 21757, 21767, 21773, 21787, 21799, 21803, 21817, 21821, 21839, 21841, 21851, 21859, 21863, 21871, 21881, 21893, 21911, 21929, 21937, 21943, 21961, 21977, 21991, 21997, 22003, 22013]
-private def g43 : List ℕ := [22027, 22031, 22037, 22039, 22051, 22063, 22067, 22073, 22079, 22091, 22093, 22109, 22111, 22123, 22129, 22133, 22147, 22153, 22157, 22159, 22171, 22189, 22193, 22229, 22247, 22259, 22271, 22273, 22277, 22279, 22283, 22291, 22303, 22307, 22343, 22349, 22367, 22369, 22381, 22391, 22397, 22409, 22433, 22441, 22447, 22453, 22469, 22481, 22483, 22501, 22511]
-private def g44 : List ℕ := [22531, 22541, 22543, 22549, 22567, 22571, 22573, 22613, 22619, 22621, 22637, 22639, 22643, 22651, 22669, 22679, 22691, 22697, 22699, 22709, 22717, 22721, 22727, 22739, 22741, 22751, 22769, 22777, 22783, 22787, 22807, 22811, 22817, 22853, 22859, 22861, 22871, 22877, 22901, 22907, 22921, 22937, 22943, 22961, 22963, 22973, 22993, 23003, 23011, 23017, 23021, 23027, 23029, 23039]
-private def g45 : List ℕ := [23041, 23053, 23057, 23059, 23063, 23071, 23081, 23087, 23099, 23117, 23131, 23143, 23159, 23167, 23173, 23189, 23197, 23201, 23203, 23209, 23227, 23251, 23269, 23279, 23291, 23293, 23297, 23311, 23321, 23327, 23333, 23339, 23357, 23369, 23371, 23399, 23417, 23431, 23447, 23459, 23473, 23497, 23509, 23531, 23537, 23539, 23549]
-private def g46 : List ℕ := [23557, 23561, 23563, 23567, 23581, 23593, 23599, 23603, 23609, 23623, 23627, 23629, 23633, 23663, 23669, 23671, 23677, 23687, 23689, 23719, 23741, 23743, 23747, 23753, 23761, 23767, 23773, 23789, 23801, 23813, 23819, 23827, 23831, 23833, 23857, 23869, 23873, 23879, 23887, 23893, 23899, 23909, 23911, 23917, 23929, 23957, 23971, 23977, 23981, 23993, 24001, 24007, 24019, 24023, 24029, 24043, 24049, 24061]
-private def g47 : List ℕ := [24071, 24077, 24083, 24091, 24097, 24103, 24107, 24109, 24113, 24121, 24133, 24137, 24151, 24169, 24179, 24181, 24197, 24203, 24223, 24229, 24239, 24247, 24251, 24281, 24317, 24329, 24337, 24359, 24371, 24373, 24379, 24391, 24407, 24413, 24419, 24421, 24439, 24443, 24469, 24473, 24481, 24499, 24509, 24517, 24527, 24533, 24547, 24551, 24571]
+private theorem merge_filter (f : ℕ → Bool) (lo a b : ℕ) (l r : List ℕ)
+    (hl : (List.range' lo a).filter f = l) (hr : (List.range' (lo+a) b).filter f = r) :
+    (List.range' lo (a+b)).filter f = l++r := by
+  rw [←List.range'_append_1,List.filter_append,hl,hr]
 
-private def groupAt : ℕ → List ℕ
-  | 0 => g0
-  | 1 => g1
-  | 2 => g2
-  | 3 => g3
-  | 4 => g4
-  | 5 => g5
-  | 6 => g6
-  | 7 => g7
-  | 8 => g8
-  | 9 => g9
-  | 10 => g10
-  | 11 => g11
-  | 12 => g12
-  | 13 => g13
-  | 14 => g14
-  | 15 => g15
-  | 16 => g16
-  | 17 => g17
-  | 18 => g18
-  | 19 => g19
-  | 20 => g20
-  | 21 => g21
-  | 22 => g22
-  | 23 => g23
-  | 24 => g24
-  | 25 => g25
-  | 26 => g26
-  | 27 => g27
-  | 28 => g28
-  | 29 => g29
-  | 30 => g30
-  | 31 => g31
-  | 32 => g32
-  | 33 => g33
-  | 34 => g34
-  | 35 => g35
-  | 36 => g36
-  | 37 => g37
-  | 38 => g38
-  | 39 => g39
-  | 40 => g40
-  | 41 => g41
-  | 42 => g42
-  | 43 => g43
-  | 44 => g44
-  | 45 => g45
-  | 46 => g46
-  | 47 => g47
-  | _ => []
+private theorem eval_delta (tab : ℕ → ℕ) (ps : List ℕ) (p n q old dec ans : ℕ)
+    (notWheel : p≠13) (le : p ≤ n) (sq : (p+1)^2 ≤ n) (div : n/p = q)
+    (base : evalPhi tab ps n = old) (cut : evalPhi tab ps q = dec) (sub : old-dec=ans) :
+    evalPhi tab (p::ps) n = ans := by
+  rw [evalPhi,if_neg notWheel,if_neg (not_lt.mpr le),if_neg (not_lt.mpr sq),div,base,cut,sub]
 
-set_option maxRecDepth 18000 in
-set_option maxHeartbeats 16000000 in
-private theorem checkedGroups : ∀ j : Fin 48, groupAt j.val = groupData (512*j.val) 512 := by
-  decide +kernel
+private theorem assemble {x y z a b r : ℕ} (hx : 1 ≤ x) (hy : y ≤ x) (cube : x < (y+1)^3)
+    (sq : x < (z+1)^2) (zs : z*z ≤ x)
+    (sieved : (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr advance id x) +
+      (Nat.primesLE y).card = a)
+    (rows : (∑ p ∈ (Nat.primesLE z).filter (y < ·), (Nat.primeCounting (x/p) - Nat.primeCounting (p-1))) = b)
+    (total : 1+r+b=a) : Nat.primeCounting x=r := by
+  exact rank_of_parts hx hy cube sq zs sieved rows total
 
-private def roster (k : ℕ) := (List.range k).map groupAt
+private theorem agree_range {bound : ℕ} (table : ℕ → ℕ)
+    (ok : ∀ t, t ≤ bound → table t = Nat.primeCounting t)
+    (y : ℕ) (cap : (y+1)^2 ≤ bound+1) :
+    ∀ t, (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr advance id) t =
+      evalPhi table ((List.range (y+1)).filter (fun p => decide p.Prime)).reverse t := by
+  induction y with
+  | zero => simp [List.range_succ,evalPhi]
+  | succ n ih =>
+    have c : (n+1)^2 ≤ bound+1 :=
+      le_trans (Nat.pow_le_pow_left (by omega : n+1 ≤ n+1+1) 2) cap
+    by_cases hp : (n+1).Prime
+    · have row : ((List.range (n+1+1)).filter (fun p => decide p.Prime)).reverse =
+          (n+1) :: ((List.range (n+1)).filter (fun p => decide p.Prime)).reverse := by
+        rw [List.range_succ (n:=n+1),List.filter_append,List.reverse_append]
+        simp [hp]
+      rw [row]
+      exact refine_row table ok _ row (ih c) (by omega) cap
+    · have row : ((List.range (n+1+1)).filter (fun p => decide p.Prime)).reverse =
+          ((List.range (n+1)).filter (fun p => decide p.Prime)).reverse := by
+        rw [List.range_succ (n:=n+1),List.filter_append,List.reverse_append]
+        simp [hp]
+      rw [row]
+      exact ih c
 
-private theorem group_spec (j : ℕ) (hj : j<48) : groupAt j = groupData (512*j) 512 :=
-  checkedGroups ⟨j,hj⟩
+private def contribution (x y : ℕ) (tab : ℕ → ℕ) (prime : ℕ → Bool) (p : ℕ) : ℕ :=
+  if y < p then if prime p then tab (x/p) - tab (p-1) else 0 else 0
 
-private theorem member_iff {q k : ℕ} (hk : k≤48) :
-    (∃ ps ∈ roster k, q ∈ ps) ↔ 2<q ∧ q<512*k ∧ q.Prime := by
-  constructor
-  · rintro ⟨ps,hm,hq⟩
-    obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hm
-    have jk := List.mem_range.mp hj
-    rw [group_spec _ (by omega),groupData,List.mem_filter,List.mem_range'_1] at hq
-    obtain ⟨⟨_,high⟩,flags⟩ := hq
-    obtain ⟨low,eq⟩ := of_decide_eq_true flags
-    exact ⟨low,by omega,Nat.prime_def_minFac.mpr ⟨by omega,(baseLeast_eq _).symm.trans eq⟩⟩
-  · rintro ⟨low,high,pr⟩
-    let j := q/512
-    have jk : j<k := by dsimp [j]; omega
-    refine ⟨groupAt j,List.mem_map.mpr ⟨j,List.mem_range.mpr jk,rfl⟩,?_⟩
-    rw [group_spec _ (by omega),groupData,List.mem_filter,List.mem_range'_1]
-    refine ⟨⟨?_,?_⟩,decide_eq_true ⟨low,(baseLeast_eq _).trans pr.minFac_eq⟩⟩ <;> dsimp [j] <;> omega
+private def blockSum (f : ℕ → ℕ) (lo len val : ℕ) : Prop :=
+  ((List.range' lo len).map f).sum = val
 
-private def hits (lo w k : ℕ) : ℕ :=
-  (roster k).foldl (fun a ps => a ||| mark lo w ps) 0
+private theorem join_sums (f : ℕ → ℕ) {lo a b u v : ℕ}
+    (h : blockSum f lo a u) (k : blockSum f (lo+a) b v) :
+    blockSum f lo (a+b) (u+v) := by
+  unfold blockSum at *
+  rw [← List.range'_append_1,List.map_append,List.sum_append,h,k]
 
-private theorem hits_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤48) :
-    (hits lo w k).testBit i = true ↔ ∃ q : ℕ, 2 < q ∧ q < 512*k ∧ q.Prime ∧ q ∣ 2*(lo+i)+1 := by
-  have aux (bs : List (List ℕ))
-      (sub : ∀ ps ∈ bs, ps ∈ roster k) (seed : ℕ) :
-      (bs.foldl (fun a ps => a ||| mark lo w ps) seed).testBit i = true ↔
-        seed.testBit i = true ∨ ∃ ps ∈ bs, ∃ q ∈ ps, q ∣ 2*(lo+i)+1 := by
-    induction bs generalizing seed with
-    | nil => simp
-    | cons ps rest ih =>
-      have props (q : ℕ) (hq : q ∈ ps) : 0<q ∧ Odd q := by
-        obtain ⟨low,_,prime⟩ := (member_iff hk).mp ⟨ps,sub _ List.mem_cons_self,hq⟩
-        exact ⟨prime.pos,prime.odd_of_ne_two (by omega)⟩
-      rw [List.foldl_cons, ih (fun s hs => sub s (List.mem_cons_of_mem ps hs)),
-        Nat.testBit_lor, Bool.or_eq_true, mark_spec lo w i hi ps props]
-      simp only [List.mem_cons]
-      grind
-  rw [hits,aux _ (fun _ h => h),Nat.zero_testBit]
-  simp only [Bool.false_eq_true,false_or]
-  constructor
-  · rintro ⟨ps,hm,q,hq,dv⟩
-    obtain ⟨low,upper,pr⟩ := (member_iff hk).mp ⟨ps,hm,hq⟩
-    exact ⟨q,low,upper,pr,dv⟩
-  · rintro ⟨q,low,upper,pr,dv⟩
-    obtain ⟨ps,hps,hq⟩ := (member_iff hk).mpr ⟨low,upper,pr⟩
-    exact ⟨ps,hps,q,hq,dv⟩
+private theorem right_from_blocks {x y z b value : ℕ} (tab : ℕ → ℕ) (prime : ℕ → Bool)
+    (ok : ∀ n, n≤b → tab n = Nat.primeCounting n)
+    (prime_ok : ∀ n, n≤b → (prime n=true ↔ n.Prime))
+    (hz : z≤b) (hq : x/(y+1)≤b)
+    (result : blockSum (contribution x y tab prime) 0 (z+1) value) :
+    (∑ p ∈ (Nat.primesLE z).filter (y < ·),
+      (Nat.primeCounting (x/p) - Nat.primeCounting (p-1))) = value := by
+  have same : (Nat.primesLE z).filter (y<·) =
+      (Finset.range (z+1)).filter (fun p => y<p ∧ p.Prime) := by
+    ext p
+    simp only [Finset.mem_filter,Nat.mem_primesLE,Finset.mem_range,Nat.lt_succ_iff]
+    tauto
+  rw [same,Finset.sum_filter]
+  calc
+    _ = ∑ p ∈ Finset.range (z+1), contribution x y tab prime p := by
+      apply Finset.sum_congr rfl
+      intro p member
+      have pb : p≤b := by have := Finset.mem_range.mp member; omega
+      by_cases large : y<p
+      · by_cases hp : p.Prime
+        · have ub : x/p ≤ x/(y+1) := Nat.div_le_div_left (show y+1≤p by omega) (by omega)
+          simp [contribution,large,hp,(prime_ok p pb).mpr hp,ok _ (le_trans ub hq),ok _ (by omega : p-1≤b)]
+        · have no : prime p=false := Bool.eq_false_iff.mpr (mt (prime_ok p pb).mp hp)
+          simp [contribution,large,hp,no]
+      · simp [contribution,large]
+    _ = ((List.range (z+1)).map (contribution x y tab prime)).sum := by
+      have rng : Finset.range (z+1) = (List.range (z+1)).toFinset := by ext p; simp
+      rw [rng]
+      exact List.sum_toFinset (contribution x y tab prime) (List.nodup_range (n:=z+1))
+    _ = value := by
+      rw [List.range_eq_range']
+      exact result
 
-private def mask (lo w k : ℕ) :=
-  let all := (1 <<< w)-1
-  all ^^^ (all &&& hits lo w k)
 
-private theorem mask_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤48) (pos : 0<k)
-    (lb : 512*k≤2*lo) (cap : 2*(lo+w)≤(512*k)^2) :
-    (mask lo w k).testBit i = true ↔ (2*(lo+i)+1).Prime := by
-  rw [mask,Nat.one_shiftLeft,Nat.testBit_xor,Nat.testBit_land,Nat.testBit_two_pow_sub_one,
-    decide_eq_true hi]
-  simp only [Bool.true_and,Bool.true_xor,Bool.not_eq_true',Bool.eq_false_iff, ne_eq, hits_spec hi hk]
-  have odd : Odd (2*(lo+i)+1) := ⟨_,rfl⟩
-  have one : 512*k-1+1=512*k := by omega
-  have enough : 2*(lo+i)+1 < (512*k-1+1)^2 := by rw [one]; omega
-  have pr := odd_prime_iff (m:=512*k-1) odd (by omega) (by omega) enough
-  have bound (q : ℕ) : q < 512*k ↔ q ≤ 512*k-1 := by omega
-  simp_rw [bound]
-  exact pr
+private abbrev tab := WheelTableA590.fast
+private abbrev F := evalPhi tab
 
-private def fastMask (w k : ℕ) : ℕ :=
-  ((1 <<< w)-1)*(((1 <<< (2*w*k))-1)/((1 <<< (2*w))-1))
+private abbrev prime := WheelTableA590.prime
+private theorem prime_ok (n : ℕ) (hn : n≤745089) : prime n=true ↔ n.Prime := WheelTableA590.prime_ok n hn
 
-private def fastSwar (w k v : ℕ) : ℕ :=
-  (v &&& fastMask w k) + ((v >>> w) &&& fastMask w k)
 
-private theorem fastSwar_eq (w k v : ℕ) : fastSwar w k v = swar w k v := by
-  simp only [fastSwar,fastMask,swar,evenMask,Nat.one_shiftLeft,pow_mul]
+private theorem takeStep {ps : List ℕ} {p q prev cut ans : ℕ}
+    (notWheel : p≠13) (base : F ps 590237761=prev) (part : F ps q=cut) (div : 590237761/p=q)
+    (le : p≤590237761) (sq : (p+1)^2≤590237761) (sub : prev-cut=ans) :
+    F (p::ps) 590237761=ans := eval_delta tab ps p 590237761 q prev cut ans notWheel le sq div base part sub
 
-private def popStages (w : ℕ) : ℕ → ℕ → ℕ
-  | 0, v => v % (1 <<< w)
-  | k+1, v => popStages (2*w) k (fastSwar w (1 <<< k) v)
 
-private theorem popStages_eq (w k v : ℕ) (hw : 0<w) : popStages w k v = dsum w (2^k) v := by
-  induction k generalizing w v with
-  | zero => simp [popStages,dsum,Nat.one_shiftLeft]
-  | succ k ih =>
-    rw [popStages, ih _ _ (by omega), fastSwar_eq, Nat.one_shiftLeft, dsum_swar hw]
-    rw [pow_succ, Nat.mul_comm 2]
+private def ps0 : List ℕ := []
+private theorem v0 : F ps0 590237761=590237761 := rfl
 
-private def segment (word len : ℕ) := popStages 1 19 (word % (1 <<< len))
+private def ps1 : List ℕ := 2::ps0
+private theorem c1 : F ps0 295118880=295118880 := by decide +kernel
+private theorem v1 : F ps1 590237761=295118881 :=
+  takeStep (p:=2) (by decide) v0 c1 rfl (by decide) (by decide) rfl
 
-private theorem segment_eq (word len : ℕ) (bound : len≤524288) :
-    segment word len = Nat.count (fun i => word.testBit i = true) len := by
-  rw [segment,Nat.one_shiftLeft,popStages_eq _ _ _ (by decide),dsum_one_eq_count,
-    ←count_lt_and (M:=524288) _ bound]
-  apply count_congr_lt
-  intro i _
-  simp only [Nat.testBit_mod_two_pow,Bool.and_eq_true,decide_eq_true_iff]
+private def ps2 : List ℕ := 3::ps1
+private theorem c2 : F ps1 196745920=98372960 := by decide +kernel
+private theorem v2 : F ps2 590237761=196745921 :=
+  takeStep (p:=3) (by decide) v1 c2 rfl (by decide) (by decide) rfl
 
-private theorem advance {lo len k a b hi c : ℕ} (w : len≤524288) (hk : k≤48) (kp : 0<k)
-    (pl : 512*k≤2*lo) (cap : 2*(lo+524288)≤(512*k)^2)
-    (prev : Nat.count Nat.Prime (2*lo) = a)
-    (delta : segment (mask lo 524288 k) len = b) (add : a+b=c) (eq : 2*(lo+len)=hi) :
-    Nat.count Nat.Prime hi = c := by
-  rw [←eq,count_odds _ _ (by omega),prev,←add,←delta,segment_eq _ _ w]
-  congr 1
-  exact count_congr_lt (fun i hi => (mask_spec (lt_of_lt_of_le hi w) hk kp pl cap).symm)
+private def ps3 : List ℕ := 5::ps2
+private theorem c3 : F ps2 118047552=39349184 := by decide +kernel
+private theorem v3 : F ps3 590237761=157396737 :=
+  takeStep (p:=5) (by decide) v2 c3 rfl (by decide) (by decide) rfl
 
-private def basePrimes : List ℕ := [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307, 311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389, 397, 401, 409, 419, 421, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487, 491, 499, 503, 509, 521, 523, 541, 547, 557, 563, 569, 571, 577, 587, 593, 599, 601, 607, 613, 617, 619, 631, 641, 643, 647, 653, 659, 661, 673, 677, 683, 691, 701, 709, 719, 727, 733, 739, 743, 751, 757, 761, 769, 773, 787, 797, 809, 811, 821, 823, 827, 829, 839, 853, 857, 859, 863, 877, 881, 883, 887, 907, 911, 919, 929, 937, 941, 947, 953, 967, 971, 977, 983, 991, 997, 1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061, 1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123, 1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213, 1217, 1223, 1229, 1231, 1237, 1249, 1259, 1277, 1279, 1283, 1289, 1291, 1297, 1301, 1303, 1307, 1319, 1321, 1327, 1361, 1367, 1373, 1381, 1399, 1409, 1423, 1427, 1429, 1433, 1439, 1447, 1451, 1453, 1459, 1471, 1481, 1483, 1487, 1489, 1493, 1499, 1511, 1523, 1531, 1543, 1549, 1553, 1559, 1567, 1571, 1579, 1583, 1597, 1601, 1607, 1609, 1613, 1619, 1621, 1627, 1637, 1657, 1663, 1667, 1669, 1693, 1697, 1699, 1709, 1721, 1723, 1733, 1741, 1747, 1753, 1759, 1777, 1783, 1787, 1789, 1801, 1811, 1823, 1831, 1847, 1861, 1867, 1871, 1873, 1877, 1879, 1889, 1901, 1907, 1913, 1931, 1933, 1949, 1951, 1973, 1979, 1987, 1993, 1997, 1999, 2003, 2011, 2017, 2027, 2029, 2039, 2053, 2063, 2069, 2081, 2083, 2087, 2089, 2099, 2111, 2113, 2129, 2131, 2137, 2141, 2143, 2153, 2161, 2179, 2203, 2207, 2213, 2221, 2237, 2239, 2243, 2251, 2267, 2269, 2273, 2281, 2287, 2293, 2297, 2309, 2311, 2333, 2339, 2341, 2347, 2351, 2357]
+private def ps4 : List ℕ := 7::ps3
+private theorem c4 : F ps3 84319680=22485248 := by decide +kernel
+private theorem v4 : F ps4 590237761=134911489 :=
+  takeStep (p:=7) (by decide) v3 c4 rfl (by decide) (by decide) rfl
 
-set_option maxRecDepth 10000 in
-set_option maxHeartbeats 4000000 in
-private theorem base_eq :
-    (List.range 2359).filter (fun p => decide (2 ≤ p ∧ baseLeast p = p)) = basePrimes := by decide +kernel
+private def ps5 : List ℕ := 11::ps4
+private theorem c5 : F ps4 53657978=12264681 := by decide +kernel
+private theorem v5 : F ps5 590237761=122646808 := by decide +kernel
 
-private theorem mem_base {p : ℕ} : p ∈ basePrimes ↔ p < 2359 ∧ p.Prime := by
-  rw [← base_eq]
-  simp only [List.mem_filter, List.mem_range, decide_eq_true_eq, baseLeast_eq, Nat.prime_def_minFac]
+private def ps6 : List ℕ := 13::ps5
+private theorem v6 : F ps6 590237761=113212438 := by decide +kernel
 
-theorem window (lo len : ℕ) (hw : len ≤ 32768) (cap : lo+32768 ≤ 2359^2) :
-    Nat.count Nat.Prime (lo+len) =
-      Nat.count Nat.Prime lo + segCount (sieveW lo 32768 basePrimes) 0 len := by
-  rw [Nat.count_add, segCount_eq _ _ hw]
-  congr 1
-  apply count_congr_lt
-  intro i hi
-  have bit := testBit_sieveW (lt_of_lt_of_le hi hw) basePrimes
-    (fun d hd => (mem_base.mp hd).2.pos) (lo:=lo)
-  have spec := sieve_cond_iff_prime (show lo+i < 2359^2 by omega) basePrimes (fun p hp pp =>
-    mem_base.mpr ⟨by by_contra! h; nlinarith, hp⟩) (fun _ h => (mem_base.mp h).2.two_le)
-  simpa only [Nat.zero_add] using (bit.trans spec).symm
+private def ps7 : List ℕ := 17::ps6
+private theorem c7 : F ps6 34719868=6659554 := by decide +kernel
+private theorem v7 : F ps7 590237761=106552884 :=
+  takeStep (p:=17) (by decide) v6 c7 rfl (by decide) (by decide) rfl
 
-private theorem step {lo len a b hi c : ℕ}
-    (length : len≤32768) (cap : lo+32768≤2359^2)
-    (prev : Nat.count Nat.Prime lo = a)
-    (increment : segCount (sieveW lo 32768 basePrimes) 0 len = b)
-    (endpt : lo+len=hi) (total : a+b=c) : Nat.count Nat.Prime hi = c := by
-  rw [← endpt, window lo len length cap, prev, increment,total]
+private def ps8 : List ℕ := 19::ps7
+private theorem c8 : F ps7 31065145=5608047 := by decide +kernel
+private theorem v8 : F ps8 590237761=100944837 :=
+  takeStep (p:=19) (by decide) v7 c8 rfl (by decide) (by decide) rfl
+
+private def ps9 : List ℕ := 23::ps8
+private theorem c9 : F ps8 25662511=4388904 := by decide +kernel
+private theorem v9 : F ps9 590237761=96555933 :=
+  takeStep (p:=23) (by decide) v8 c9 rfl (by decide) (by decide) rfl
+
+private def ps10 : List ℕ := 29::ps9
+private theorem c10 : F ps9 20353026=3329515 := by decide +kernel
+private theorem v10 : F ps10 590237761=93226418 :=
+  takeStep (p:=29) (by decide) v9 c10 rfl (by decide) (by decide) rfl
+
+private def ps11 : List ℕ := 31::ps10
+private theorem c11 : F ps10 19039927=3007306 := by decide +kernel
+private theorem v11 : F ps11 590237761=90219112 :=
+  takeStep (p:=31) (by decide) v10 c11 rfl (by decide) (by decide) rfl
+
+private def ps12 : List ℕ := 37::ps11
+private theorem c12 : F ps11 15952371=2438362 := by decide +kernel
+private theorem v12 : F ps12 590237761=87780750 :=
+  takeStep (p:=37) (by decide) v11 c12 rfl (by decide) (by decide) rfl
+
+private def ps13 : List ℕ := 41::ps12
+private theorem c13 : F ps12 14396042=2141003 := by decide +kernel
+private theorem v13 : F ps13 590237761=85639747 :=
+  takeStep (p:=41) (by decide) v12 c13 rfl (by decide) (by decide) rfl
+
+private def ps14 : List ℕ := 43::ps13
+private theorem c14 : F ps13 13726459=1991607 := by decide +kernel
+private theorem v14 : F ps14 590237761=83648140 :=
+  takeStep (p:=43) (by decide) v13 c14 rfl (by decide) (by decide) rfl
+
+private def ps15 : List ℕ := 47::ps14
+private theorem c15 : F ps14 12558250=1779707 := by decide +kernel
+private theorem v15 : F ps15 590237761=81868433 :=
+  takeStep (p:=47) (by decide) v14 c15 rfl (by decide) (by decide) rfl
+
+private def ps16 : List ℕ := 53::ps15
+private theorem c16 : F ps15 11136561=1544589 := by decide +kernel
+private theorem v16 : F ps16 590237761=80323844 :=
+  takeStep (p:=53) (by decide) v15 c16 rfl (by decide) (by decide) rfl
+
+private def ps17 : List ℕ := 59::ps16
+private theorem c17 : F ps16 10004029=1361244 := by decide +kernel
+private theorem v17 : F ps17 590237761=78962600 :=
+  takeStep (p:=59) (by decide) v16 c17 rfl (by decide) (by decide) rfl
+
+private def ps18 : List ℕ := 61::ps17
+private theorem c18 : F ps17 9676028=1294241 := by decide +kernel
+private theorem v18 : F ps18 590237761=77668359 :=
+  takeStep (p:=61) (by decide) v17 c18 rfl (by decide) (by decide) rfl
+
+private def ps19 : List ℕ := 67::ps18
+private theorem c19 : F ps18 8809518=1158977 := by decide +kernel
+private theorem v19 : F ps19 590237761=76509382 :=
+  takeStep (p:=67) (by decide) v18 c19 rfl (by decide) (by decide) rfl
+
+private def ps20 : List ℕ := 71::ps19
+private theorem c20 : F ps19 8313207=1077343 := by decide +kernel
+private theorem v20 : F ps20 590237761=75432039 :=
+  takeStep (p:=71) (by decide) v19 c20 rfl (by decide) (by decide) rfl
+
+private def ps21 : List ℕ := 73::ps20
+private theorem c21 : F ps20 8085448=1033122 := by decide +kernel
+private theorem v21 : F ps21 590237761=74398917 :=
+  takeStep (p:=73) (by decide) v20 c21 rfl (by decide) (by decide) rfl
+
+private def ps22 : List ℕ := 79::ps21
+private theorem c22 : F ps21 7471364=941670 := by decide +kernel
+private theorem v22 : F ps22 590237761=73457247 :=
+  takeStep (p:=79) (by decide) v21 c22 rfl (by decide) (by decide) rfl
+
+private def ps23 : List ℕ := 83::ps22
+private theorem c23 : F ps22 7111298=885085 := by decide +kernel
+private theorem v23 : F ps23 590237761=72572162 :=
+  takeStep (p:=83) (by decide) v22 c23 rfl (by decide) (by decide) rfl
+
+private def ps24 : List ℕ := 89::ps23
+private theorem c24 : F ps23 6631884=815635 := by decide +kernel
+private theorem v24 : F ps24 590237761=71756527 :=
+  takeStep (p:=89) (by decide) v23 c24 rfl (by decide) (by decide) rfl
+
+private def ps25 : List ℕ := 97::ps24
+private theorem c25 : F ps24 6084925=740181 := by decide +kernel
+private theorem v25 : F ps25 590237761=71016346 :=
+  takeStep (p:=97) (by decide) v24 c25 rfl (by decide) (by decide) rfl
+
+private def ps26 : List ℕ := 101::ps25
+private theorem c26 : F ps25 5843938=703756 := by decide +kernel
+private theorem v26 : F ps26 590237761=70312590 :=
+  takeStep (p:=101) (by decide) v25 c26 rfl (by decide) (by decide) rfl
+
+private def ps27 : List ℕ := 103::ps26
+private theorem c27 : F ps26 5730463=683459 := by decide +kernel
+private theorem v27 : F ps27 590237761=69629131 :=
+  takeStep (p:=103) (by decide) v26 c27 rfl (by decide) (by decide) rfl
+
+private def ps28 : List ℕ := 107::ps27
+private theorem c28 : F ps27 5516240=651777 := by decide +kernel
+private theorem v28 : F ps28 590237761=68977354 :=
+  takeStep (p:=107) (by decide) v27 c28 rfl (by decide) (by decide) rfl
+
+private def ps29 : List ℕ := 109::ps28
+private theorem c29 : F ps28 5415025=634058 := by decide +kernel
+private theorem v29 : F ps29 590237761=68343296 :=
+  takeStep (p:=109) (by decide) v28 c29 rfl (by decide) (by decide) rfl
+
+private def ps30 : List ℕ := 113::ps29
+private theorem c30 : F ps29 5223343=606263 := by decide +kernel
+private theorem v30 : F ps30 590237761=67737033 :=
+  takeStep (p:=113) (by decide) v29 c30 rfl (by decide) (by decide) rfl
+
+private def ps31 : List ℕ := 127::ps30
+private theorem c31 : F ps30 4647541=534957 := by decide +kernel
+private theorem v31 : F ps31 590237761=67202076 :=
+  takeStep (p:=127) (by decide) v30 c31 rfl (by decide) (by decide) rfl
+
+private def ps32 : List ℕ := 131::ps31
+private theorem c32 : F ps31 4505631=514737 := by decide +kernel
+private theorem v32 : F ps32 590237761=66687339 :=
+  takeStep (p:=131) (by decide) v31 c32 rfl (by decide) (by decide) rfl
+
+private def ps33 : List ℕ := 137::ps32
+private theorem c33 : F ps32 4308304=488615 := by decide +kernel
+private theorem v33 : F ps33 590237761=66198724 :=
+  takeStep (p:=137) (by decide) v32 c33 rfl (by decide) (by decide) rfl
+
+private def ps34 : List ℕ := 139::ps33
+private theorem c34 : F ps33 4246314=478222 := by decide +kernel
+private theorem v34 : F ps34 590237761=65720502 :=
+  takeStep (p:=139) (by decide) v33 c34 rfl (by decide) (by decide) rfl
+
+private def ps35 : List ℕ := 149::ps34
+private theorem c35 : F ps34 3961327=443063 := by decide +kernel
+private theorem v35 : F ps35 590237761=65277439 :=
+  takeStep (p:=149) (by decide) v34 c35 rfl (by decide) (by decide) rfl
+
+private def ps36 : List ℕ := 151::ps35
+private theorem c36 : F ps35 3908859=434355 := by decide +kernel
+private theorem v36 : F ps36 590237761=64843084 :=
+  takeStep (p:=151) (by decide) v35 c36 rfl (by decide) (by decide) rfl
+
+private def ps37 : List ℕ := 157::ps36
+private theorem c37 : F ps36 3759476=415019 := by decide +kernel
+private theorem v37 : F ps37 590237761=64428065 :=
+  takeStep (p:=157) (by decide) v36 c37 rfl (by decide) (by decide) rfl
+
+private def ps38 : List ℕ := 163::ps37
+private theorem c38 : F ps37 3621090=397209 := by decide +kernel
+private theorem v38 : F ps38 590237761=64030856 :=
+  takeStep (p:=163) (by decide) v37 c38 rfl (by decide) (by decide) rfl
+
+private def ps39 : List ℕ := 167::ps38
+private theorem c39 : F ps38 3534357=385294 := by decide +kernel
+private theorem v39 : F ps39 590237761=63645562 :=
+  takeStep (p:=167) (by decide) v38 c39 rfl (by decide) (by decide) rfl
+
+private def ps40 : List ℕ := 173::ps39
+private theorem c40 : F ps39 3411778=369653 := by decide +kernel
+private theorem v40 : F ps40 590237761=63275909 :=
+  takeStep (p:=173) (by decide) v39 c40 rfl (by decide) (by decide) rfl
+
+private def ps41 : List ℕ := 179::ps40
+private theorem c41 : F ps40 3297417=355121 := by decide +kernel
+private theorem v41 : F ps41 590237761=62920788 :=
+  takeStep (p:=179) (by decide) v40 c41 rfl (by decide) (by decide) rfl
+
+private def ps42 : List ℕ := 181::ps41
+private theorem c42 : F ps41 3260982=349139 := by decide +kernel
+private theorem v42 : F ps42 590237761=62571649 :=
+  takeStep (p:=181) (by decide) v41 c42 rfl (by decide) (by decide) rfl
+
+private def ps43 : List ℕ := 191::ps42
+private theorem c43 : F ps42 3090250=328845 := by decide +kernel
+private theorem v43 : F ps43 590237761=62242804 :=
+  takeStep (p:=191) (by decide) v42 c43 rfl (by decide) (by decide) rfl
+
+private def ps44 : List ℕ := 193::ps43
+private theorem c44 : F ps43 3058226=323578 := by decide +kernel
+private theorem v44 : F ps44 590237761=61919226 :=
+  takeStep (p:=193) (by decide) v43 c44 rfl (by decide) (by decide) rfl
+
+private def ps45 : List ℕ := 197::ps44
+private theorem c45 : F ps44 2996130=315207 := by decide +kernel
+private theorem v45 : F ps45 590237761=61604019 :=
+  takeStep (p:=197) (by decide) v44 c45 rfl (by decide) (by decide) rfl
+
+private def ps46 : List ℕ := 199::ps45
+private theorem c46 : F ps45 2966018=310323 := by decide +kernel
+private theorem v46 : F ps46 590237761=61293696 :=
+  takeStep (p:=199) (by decide) v45 c46 rfl (by decide) (by decide) rfl
+
+private def ps47 : List ℕ := 211::ps46
+private theorem c47 : F ps46 2797335=290929 := by decide +kernel
+private theorem v47 : F ps47 590237761=61002767 :=
+  takeStep (p:=211) (by decide) v46 c47 rfl (by decide) (by decide) rfl
+
+private def ps48 : List ℕ := 223::ps47
+private theorem c48 : F ps47 2646806=273711 := by decide +kernel
+private theorem v48 : F ps48 590237761=60729056 :=
+  takeStep (p:=223) (by decide) v47 c48 rfl (by decide) (by decide) rfl
+
+private def ps49 : List ℕ := 227::ps48
+private theorem c49 : F ps48 2600166=267496 := by decide +kernel
+private theorem v49 : F ps49 590237761=60461560 :=
+  takeStep (p:=227) (by decide) v48 c49 rfl (by decide) (by decide) rfl
+
+private def ps50 : List ℕ := 229::ps49
+private theorem c50 : F ps49 2577457=263806 := by decide +kernel
+private theorem v50 : F ps50 590237761=60197754 :=
+  takeStep (p:=229) (by decide) v49 c50 rfl (by decide) (by decide) rfl
+
+private def ps51 : List ℕ := 233::ps50
+private theorem c51 : F ps50 2533209=257932 := by decide +kernel
+private theorem v51 : F ps51 590237761=59939822 :=
+  takeStep (p:=233) (by decide) v50 c51 rfl (by decide) (by decide) rfl
+
+private def ps52 : List ℕ := 239::ps51
+private theorem c52 : F ps51 2469614=250142 := by decide +kernel
+private theorem v52 : F ps52 590237761=59689680 :=
+  takeStep (p:=239) (by decide) v51 c52 rfl (by decide) (by decide) rfl
+
+private def ps53 : List ℕ := 241::ps52
+private theorem c53 : F ps52 2449119=246839 := by decide +kernel
+private theorem v53 : F ps53 590237761=59442841 :=
+  takeStep (p:=241) (by decide) v52 c53 rfl (by decide) (by decide) rfl
+
+private def ps54 : List ℕ := 251::ps53
+private theorem c54 : F ps53 2351544=235731 := by decide +kernel
+private theorem v54 : F ps54 590237761=59207110 :=
+  takeStep (p:=251) (by decide) v53 c54 rfl (by decide) (by decide) rfl
+
+private def ps55 : List ℕ := 257::ps54
+private theorem c55 : F ps54 2296644=229090 := by decide +kernel
+private theorem v55 : F ps55 590237761=58978020 :=
+  takeStep (p:=257) (by decide) v54 c55 rfl (by decide) (by decide) rfl
+
+private def ps56 : List ℕ := 263::ps55
+private theorem c56 : F ps55 2244250=222773 := by decide +kernel
+private theorem v56 : F ps56 590237761=58755247 :=
+  takeStep (p:=263) (by decide) v55 c56 rfl (by decide) (by decide) rfl
+
+private def ps57 : List ℕ := 269::ps56
+private theorem c57 : F ps56 2194192=216760 := by decide +kernel
+private theorem v57 : F ps57 590237761=58538487 :=
+  takeStep (p:=269) (by decide) v56 c57 rfl (by decide) (by decide) rfl
+
+private def ps58 : List ℕ := 271::ps57
+private theorem c58 : F ps57 2177999=214180 := by decide +kernel
+private theorem v58 : F ps58 590237761=58324307 :=
+  takeStep (p:=271) (by decide) v57 c58 rfl (by decide) (by decide) rfl
+
+private def ps59 : List ℕ := 277::ps58
+private theorem c59 : F ps58 2130822=208532 := by decide +kernel
+private theorem v59 : F ps59 590237761=58115775 :=
+  takeStep (p:=277) (by decide) v58 c59 rfl (by decide) (by decide) rfl
+
+private def ps60 : List ℕ := 281::ps59
+private theorem c60 : F ps59 2100490=204594 := by decide +kernel
+private theorem v60 : F ps60 590237761=57911181 :=
+  takeStep (p:=281) (by decide) v59 c60 rfl (by decide) (by decide) rfl
+
+private def ps61 : List ℕ := 283::ps60
+private theorem c61 : F ps60 2085645=202250 := by decide +kernel
+private theorem v61 : F ps61 590237761=57708931 :=
+  takeStep (p:=283) (by decide) v60 c61 rfl (by decide) (by decide) rfl
+
+private def ps62 : List ℕ := 293::ps61
+private theorem c62 : F ps61 2014463=194391 := by decide +kernel
+private theorem v62 : F ps62 590237761=57514540 :=
+  takeStep (p:=293) (by decide) v61 c62 rfl (by decide) (by decide) rfl
+
+private def ps63 : List ℕ := 307::ps62
+private theorem c63 : F ps62 1922598=184589 := by decide +kernel
+private theorem v63 : F ps63 590237761=57329951 :=
+  takeStep (p:=307) (by decide) v62 c63 rfl (by decide) (by decide) rfl
+
+private def ps64 : List ℕ := 311::ps63
+private theorem c64 : F ps63 1897870=181425 := by decide +kernel
+private theorem v64 : F ps64 590237761=57148526 :=
+  takeStep (p:=311) (by decide) v63 c64 rfl (by decide) (by decide) rfl
+
+private def ps65 : List ℕ := 313::ps64
+private theorem c65 : F ps64 1885743=179513 := by decide +kernel
+private theorem v65 : F ps65 590237761=56969013 :=
+  takeStep (p:=313) (by decide) v64 c65 rfl (by decide) (by decide) rfl
+
+private def ps66 : List ℕ := 317::ps65
+private theorem c66 : F ps65 1861948=176486 := by decide +kernel
+private theorem v66 : F ps66 590237761=56792527 :=
+  takeStep (p:=317) (by decide) v65 c66 rfl (by decide) (by decide) rfl
+
+private def ps67 : List ℕ := 331::ps66
+private theorem c67 : F ps66 1783195=168203 := by decide +kernel
+private theorem v67 : F ps67 590237761=56624324 :=
+  takeStep (p:=331) (by decide) v66 c67 rfl (by decide) (by decide) rfl
+
+private def ps68 : List ℕ := 337::ps67
+private theorem c68 : F ps67 1751447=164519 := by decide +kernel
+private theorem v68 : F ps68 590237761=56459805 :=
+  takeStep (p:=337) (by decide) v67 c68 rfl (by decide) (by decide) rfl
+
+private def ps69 : List ℕ := 347::ps68
+private theorem c69 : F ps68 1700973=159089 := by decide +kernel
+private theorem v69 : F ps69 590237761=56300716 :=
+  takeStep (p:=347) (by decide) v68 c69 rfl (by decide) (by decide) rfl
+
+private def ps70 : List ℕ := 349::ps69
+private theorem c70 : F ps69 1691225=157562 := by decide +kernel
+private theorem v70 : F ps70 590237761=56143154 :=
+  takeStep (p:=349) (by decide) v69 c70 rfl (by decide) (by decide) rfl
+
+private def ps71 : List ℕ := 353::ps70
+private theorem c71 : F ps70 1672061=155181 := by decide +kernel
+private theorem v71 : F ps71 590237761=55987973 :=
+  takeStep (p:=353) (by decide) v70 c71 rfl (by decide) (by decide) rfl
+
+private def ps72 : List ℕ := 359::ps71
+private theorem c72 : F ps71 1644116=151962 := by decide +kernel
+private theorem v72 : F ps72 590237761=55836011 :=
+  takeStep (p:=359) (by decide) v71 c72 rfl (by decide) (by decide) rfl
+
+private def ps73 : List ℕ := 367::ps72
+private theorem c73 : F ps72 1608277=148044 := by decide +kernel
+private theorem v73 : F ps73 590237761=55687967 :=
+  takeStep (p:=367) (by decide) v72 c73 rfl (by decide) (by decide) rfl
+
+private def ps74 : List ℕ := 373::ps73
+private theorem c74 : F ps73 1582406=145097 := by decide +kernel
+private theorem v74 : F ps74 590237761=55542870 :=
+  takeStep (p:=373) (by decide) v73 c74 rfl (by decide) (by decide) rfl
+
+private def ps75 : List ℕ := 379::ps74
+private theorem c75 : F ps74 1557355=142270 := by decide +kernel
+private theorem v75 : F ps75 590237761=55400600 :=
+  takeStep (p:=379) (by decide) v74 c75 rfl (by decide) (by decide) rfl
+
+private def ps76 : List ℕ := 383::ps75
+private theorem c76 : F ps75 1541090=140264 := by decide +kernel
+private theorem v76 : F ps76 590237761=55260336 :=
+  takeStep (p:=383) (by decide) v75 c76 rfl (by decide) (by decide) rfl
+
+private def ps77 : List ℕ := 389::ps76
+private theorem c77 : F ps76 1517320=137595 := by decide +kernel
+private theorem v77 : F ps77 590237761=55122741 :=
+  takeStep (p:=389) (by decide) v76 c77 rfl (by decide) (by decide) rfl
+
+private def ps78 : List ℕ := 397::ps77
+private theorem c78 : F ps77 1486744=134290 := by decide +kernel
+private theorem v78 : F ps78 590237761=54988451 :=
+  takeStep (p:=397) (by decide) v77 c78 rfl (by decide) (by decide) rfl
+
+private def ps79 : List ℕ := 401::ps78
+private theorem c79 : F ps78 1471914=132475 := by decide +kernel
+private theorem v79 : F ps79 590237761=54855976 :=
+  takeStep (p:=401) (by decide) v78 c79 rfl (by decide) (by decide) rfl
+
+private def ps80 : List ℕ := 409::ps79
+private theorem c80 : F ps79 1443124=129401 := by decide +kernel
+private theorem v80 : F ps80 590237761=54726575 :=
+  takeStep (p:=409) (by decide) v79 c80 rfl (by decide) (by decide) rfl
+
+private def ps81 : List ℕ := 419::ps80
+private theorem c81 : F ps80 1408682=125853 := by decide +kernel
+private theorem v81 : F ps81 590237761=54600722 :=
+  takeStep (p:=419) (by decide) v80 c81 rfl (by decide) (by decide) rfl
+
+private def ps82 : List ℕ := 421::ps81
+private theorem c82 : F ps81 1401989=124865 := by decide +kernel
+private theorem v82 : F ps82 590237761=54475857 :=
+  takeStep (p:=421) (by decide) v81 c82 rfl (by decide) (by decide) rfl
+
+private def ps83 : List ℕ := 431::ps82
+private theorem c83 : F ps82 1369461=121508 := by decide +kernel
+private theorem v83 : F ps83 590237761=54354349 :=
+  takeStep (p:=431) (by decide) v82 c83 rfl (by decide) (by decide) rfl
+
+private def ps84 : List ℕ := 433::ps83
+private theorem c84 : F ps83 1363135=120565 := by decide +kernel
+private theorem v84 : F ps84 590237761=54233784 :=
+  takeStep (p:=433) (by decide) v83 c84 rfl (by decide) (by decide) rfl
+
+private def ps85 : List ℕ := 439::ps84
+private theorem c85 : F ps84 1344505=118544 := by decide +kernel
+private theorem v85 : F ps85 590237761=54115240 :=
+  takeStep (p:=439) (by decide) v84 c85 rfl (by decide) (by decide) rfl
+
+private def ps86 : List ℕ := 443::ps85
+private theorem c86 : F ps85 1332365=117089 := by decide +kernel
+private theorem v86 : F ps86 590237761=53998151 :=
+  takeStep (p:=443) (by decide) v85 c86 rfl (by decide) (by decide) rfl
+
+private def ps87 : List ℕ := 449::ps86
+private theorem c87 : F ps86 1314560=115154 := by decide +kernel
+private theorem v87 : F ps87 590237761=53882997 :=
+  takeStep (p:=449) (by decide) v86 c87 rfl (by decide) (by decide) rfl
+
+private def ps88 : List ℕ := 457::ps87
+private theorem c88 : F ps87 1291548=112783 := by decide +kernel
+private theorem v88 : F ps88 590237761=53770214 :=
+  takeStep (p:=457) (by decide) v87 c88 rfl (by decide) (by decide) rfl
+
+private def ps89 : List ℕ := 461::ps88
+private theorem c89 : F ps88 1280342=111454 := by decide +kernel
+private theorem v89 : F ps89 590237761=53658760 :=
+  takeStep (p:=461) (by decide) v88 c89 rfl (by decide) (by decide) rfl
+
+private def ps90 : List ℕ := 463::ps89
+private theorem c90 : F ps89 1274811=110645 := by decide +kernel
+private theorem v90 : F ps90 590237761=53548115 :=
+  takeStep (p:=463) (by decide) v89 c90 rfl (by decide) (by decide) rfl
+
+private def ps91 : List ℕ := 467::ps90
+private theorem c91 : F ps90 1263892=109369 := by decide +kernel
+private theorem v91 : F ps91 590237761=53438746 :=
+  takeStep (p:=467) (by decide) v90 c91 rfl (by decide) (by decide) rfl
+
+private def ps92 : List ℕ := 479::ps91
+private theorem c92 : F ps91 1232229=106300 := by decide +kernel
+private theorem v92 : F ps92 590237761=53332446 :=
+  takeStep (p:=479) (by decide) v91 c92 rfl (by decide) (by decide) rfl
+
+private def ps93 : List ℕ := 487::ps92
+private theorem c93 : F ps92 1211987=104241 := by decide +kernel
+private theorem v93 : F ps93 590237761=53228205 :=
+  takeStep (p:=487) (by decide) v92 c93 rfl (by decide) (by decide) rfl
+
+private def ps94 : List ℕ := 491::ps93
+private theorem c94 : F ps93 1202113=103119 := by decide +kernel
+private theorem v94 : F ps94 590237761=53125086 :=
+  takeStep (p:=491) (by decide) v93 c94 rfl (by decide) (by decide) rfl
+
+private def ps95 : List ℕ := 499::ps94
+private theorem c95 : F ps94 1182841=101166 := by decide +kernel
+private theorem v95 : F ps95 590237761=53023920 :=
+  takeStep (p:=499) (by decide) v94 c95 rfl (by decide) (by decide) rfl
+
+private def ps96 : List ℕ := 503::ps95
+private theorem c96 : F ps95 1173434=100074 := by decide +kernel
+private theorem v96 : F ps96 590237761=52923846 :=
+  takeStep (p:=503) (by decide) v95 c96 rfl (by decide) (by decide) rfl
+
+private def ps97 : List ℕ := 509::ps96
+private theorem c97 : F ps96 1159602=98624 := by decide +kernel
+private theorem v97 : F ps97 590237761=52825222 :=
+  takeStep (p:=509) (by decide) v96 c97 rfl (by decide) (by decide) rfl
+
+private def ps98 : List ℕ := 521::ps97
+private theorem c98 : F ps97 1132893=96085 := by decide +kernel
+private theorem v98 : F ps98 590237761=52729137 :=
+  takeStep (p:=521) (by decide) v97 c98 rfl (by decide) (by decide) rfl
+
+private def ps99 : List ℕ := 523::ps98
+private theorem c99 : F ps98 1128561=95472 := by decide +kernel
+private theorem v99 : F ps99 590237761=52633665 :=
+  takeStep (p:=523) (by decide) v98 c99 rfl (by decide) (by decide) rfl
+
+private def ps100 : List ℕ := 541::ps99
+private theorem c100 : F ps99 1091012=92014 := by decide +kernel
+private theorem v100 : F ps100 590237761=52541651 :=
+  takeStep (p:=541) (by decide) v99 c100 rfl (by decide) (by decide) rfl
+
+private def ps101 : List ℕ := 547::ps100
+private theorem c101 : F ps100 1079045=90792 := by decide +kernel
+private theorem v101 : F ps101 590237761=52450859 :=
+  takeStep (p:=547) (by decide) v100 c101 rfl (by decide) (by decide) rfl
+
+private def ps102 : List ℕ := 557::ps101
+private theorem c102 : F ps101 1059672=88954 := by decide +kernel
+private theorem v102 : F ps102 590237761=52361905 :=
+  takeStep (p:=557) (by decide) v101 c102 rfl (by decide) (by decide) rfl
+
+private def ps103 : List ℕ := 563::ps102
+private theorem c103 : F ps102 1048379=87816 := by decide +kernel
+private theorem v103 : F ps103 590237761=52274089 :=
+  takeStep (p:=563) (by decide) v102 c103 rfl (by decide) (by decide) rfl
+
+private def ps104 : List ℕ := 569::ps103
+private theorem c104 : F ps103 1037324=86705 := by decide +kernel
+private theorem v104 : F ps104 590237761=52187384 :=
+  takeStep (p:=569) (by decide) v103 c104 rfl (by decide) (by decide) rfl
+
+private def ps105 : List ℕ := 571::ps104
+private theorem c105 : F ps104 1033691=86231 := by decide +kernel
+private theorem v105 : F ps105 590237761=52101153 :=
+  takeStep (p:=571) (by decide) v104 c105 rfl (by decide) (by decide) rfl
+
+private def ps106 : List ℕ := 577::ps105
+private theorem c106 : F ps105 1022942=85154 := by decide +kernel
+private theorem v106 : F ps106 590237761=52015999 :=
+  takeStep (p:=577) (by decide) v105 c106 rfl (by decide) (by decide) rfl
+
+private def ps107 : List ℕ := 587::ps106
+private theorem c107 : F ps106 1005515=83511 := by decide +kernel
+private theorem v107 : F ps107 590237761=51932488 :=
+  takeStep (p:=587) (by decide) v106 c107 rfl (by decide) (by decide) rfl
+
+private def ps108 : List ℕ := 593::ps107
+private theorem c108 : F ps107 995341=82479 := by decide +kernel
+private theorem v108 : F ps108 590237761=51850009 :=
+  takeStep (p:=593) (by decide) v107 c108 rfl (by decide) (by decide) rfl
+
+private def ps109 : List ℕ := 599::ps108
+private theorem c109 : F ps108 985371=81503 := by decide +kernel
+private theorem v109 : F ps109 590237761=51768506 :=
+  takeStep (p:=599) (by decide) v108 c109 rfl (by decide) (by decide) rfl
+
+private def ps110 : List ℕ := 601::ps109
+private theorem c110 : F ps109 982092=81088 := by decide +kernel
+private theorem v110 : F ps110 590237761=51687418 :=
+  takeStep (p:=601) (by decide) v109 c110 rfl (by decide) (by decide) rfl
+
+private def ps111 : List ℕ := 607::ps110
+private theorem c111 : F ps110 972385=80163 := by decide +kernel
+private theorem v111 : F ps111 590237761=51607255 :=
+  takeStep (p:=607) (by decide) v110 c111 rfl (by decide) (by decide) rfl
+
+private def ps112 : List ℕ := 613::ps111
+private theorem c112 : F ps111 962867=79219 := by decide +kernel
+private theorem v112 : F ps112 590237761=51528036 :=
+  takeStep (p:=613) (by decide) v111 c112 rfl (by decide) (by decide) rfl
+
+private def ps113 : List ℕ := 617::ps112
+private theorem c113 : F ps112 956625=78560 := by decide +kernel
+private theorem v113 : F ps113 590237761=51449476 :=
+  takeStep (p:=617) (by decide) v112 c113 rfl (by decide) (by decide) rfl
+
+private def ps114 : List ℕ := 619::ps113
+private theorem c114 : F ps113 953534=78185 := by decide +kernel
+private theorem v114 : F ps114 590237761=51371291 :=
+  takeStep (p:=619) (by decide) v113 c114 rfl (by decide) (by decide) rfl
+
+private def ps115 : List ℕ := 631::ps114
+private theorem c115 : F ps114 935400=76591 := by decide +kernel
+private theorem v115 : F ps115 590237761=51294700 :=
+  takeStep (p:=631) (by decide) v114 c115 rfl (by decide) (by decide) rfl
+
+private def ps116 : List ℕ := 641::ps115
+private theorem c116 : F ps115 920807=75278 := by decide +kernel
+private theorem v116 : F ps116 590237761=51219422 :=
+  takeStep (p:=641) (by decide) v115 c116 rfl (by decide) (by decide) rfl
+
+private def ps117 : List ℕ := 643::ps116
+private theorem c117 : F ps116 917943=74936 := by decide +kernel
+private theorem v117 : F ps117 590237761=51144486 :=
+  takeStep (p:=643) (by decide) v116 c117 rfl (by decide) (by decide) rfl
+
+private def ps118 : List ℕ := 647::ps117
+private theorem c118 : F ps117 912268=74384 := by decide +kernel
+private theorem v118 : F ps118 590237761=51070102 :=
+  takeStep (p:=647) (by decide) v117 c118 rfl (by decide) (by decide) rfl
+
+private def ps119 : List ℕ := 653::ps118
+private theorem c119 : F ps118 903886=73576 := by decide +kernel
+private theorem v119 : F ps119 590237761=50996526 :=
+  takeStep (p:=653) (by decide) v118 c119 rfl (by decide) (by decide) rfl
+
+private def ps120 : List ℕ := 659::ps119
+private theorem c120 : F ps119 895656=72827 := by decide +kernel
+private theorem v120 : F ps120 590237761=50923699 :=
+  takeStep (p:=659) (by decide) v119 c120 rfl (by decide) (by decide) rfl
+
+private def ps121 : List ℕ := 661::ps120
+private theorem c121 : F ps120 892946=72509 := by decide +kernel
+private theorem v121 : F ps121 590237761=50851190 :=
+  takeStep (p:=661) (by decide) v120 c121 rfl (by decide) (by decide) rfl
+
+private def ps122 : List ℕ := 673::ps121
+private theorem c122 : F ps121 877024=71129 := by decide +kernel
+private theorem v122 : F ps122 590237761=50780061 :=
+  takeStep (p:=673) (by decide) v121 c122 rfl (by decide) (by decide) rfl
+
+private def ps123 : List ℕ := 677::ps122
+private theorem c123 : F ps122 871843=70623 := by decide +kernel
+private theorem v123 : F ps123 590237761=50709438 :=
+  takeStep (p:=677) (by decide) v122 c123 rfl (by decide) (by decide) rfl
+
+private def ps124 : List ℕ := 683::ps123
+private theorem c124 : F ps123 864184=69925 := by decide +kernel
+private theorem v124 : F ps124 590237761=50639513 :=
+  takeStep (p:=683) (by decide) v123 c124 rfl (by decide) (by decide) rfl
+
+private def ps125 : List ℕ := 691::ps124
+private theorem c125 : F ps124 854179=69046 := by decide +kernel
+private theorem v125 : F ps125 590237761=50570467 :=
+  takeStep (p:=691) (by decide) v124 c125 rfl (by decide) (by decide) rfl
+
+private def ps126 : List ℕ := 701::ps125
+private theorem c126 : F ps125 841993=68009 := by decide +kernel
+private theorem v126 : F ps126 590237761=50502458 :=
+  takeStep (p:=701) (by decide) v125 c126 rfl (by decide) (by decide) rfl
+
+private def ps127 : List ℕ := 709::ps126
+private theorem c127 : F ps126 832493=67206 := by decide +kernel
+private theorem v127 : F ps127 590237761=50435252 :=
+  takeStep (p:=709) (by decide) v126 c127 rfl (by decide) (by decide) rfl
+
+private def ps128 : List ℕ := 719::ps127
+private theorem c128 : F ps127 820914=66213 := by decide +kernel
+private theorem v128 : F ps128 590237761=50369039 :=
+  takeStep (p:=719) (by decide) v127 c128 rfl (by decide) (by decide) rfl
+
+private def ps129 : List ℕ := 727::ps128
+private theorem c129 : F ps128 811881=65445 := by decide +kernel
+private theorem v129 : F ps129 590237761=50303594 :=
+  takeStep (p:=727) (by decide) v128 c129 rfl (by decide) (by decide) rfl
+
+private def ps130 : List ℕ := 733::ps129
+private theorem c130 : F ps129 805235=64872 := by decide +kernel
+private theorem v130 : F ps130 590237761=50238722 :=
+  takeStep (p:=733) (by decide) v129 c130 rfl (by decide) (by decide) rfl
+
+private def ps131 : List ℕ := 739::ps130
+private theorem c131 : F ps130 798697=64307 := by decide +kernel
+private theorem v131 : F ps131 590237761=50174415 :=
+  takeStep (p:=739) (by decide) v130 c131 rfl (by decide) (by decide) rfl
+
+private def ps132 : List ℕ := 743::ps131
+private theorem c132 : F ps131 794398=63919 := by decide +kernel
+private theorem v132 : F ps132 590237761=50110496 :=
+  takeStep (p:=743) (by decide) v131 c132 rfl (by decide) (by decide) rfl
+
+private def ps133 : List ℕ := 751::ps132
+private theorem c133 : F ps132 785935=63214 := by decide +kernel
+private theorem v133 : F ps133 590237761=50047282 :=
+  takeStep (p:=751) (by decide) v132 c133 rfl (by decide) (by decide) rfl
+
+private def ps134 : List ℕ := 757::ps133
+private theorem c134 : F ps133 779706=62680 := by decide +kernel
+private theorem v134 : F ps134 590237761=49984602 :=
+  takeStep (p:=757) (by decide) v133 c134 rfl (by decide) (by decide) rfl
+
+private def ps135 : List ℕ := 761::ps134
+private theorem c135 : F ps134 775608=62321 := by decide +kernel
+private theorem v135 : F ps135 590237761=49922281 :=
+  takeStep (p:=761) (by decide) v134 c135 rfl (by decide) (by decide) rfl
+
+private def ps136 : List ℕ := 769::ps135
+private theorem c136 : F ps135 767539=61671 := by decide +kernel
+private theorem v136 : F ps136 590237761=49860610 :=
+  takeStep (p:=769) (by decide) v135 c136 rfl (by decide) (by decide) rfl
+
+private def ps137 : List ℕ := 773::ps136
+private theorem c137 : F ps136 763567=61325 := by decide +kernel
+private theorem v137 : F ps137 590237761=49799285 :=
+  takeStep (p:=773) (by decide) v136 c137 rfl (by decide) (by decide) rfl
+
+private def ps138 : List ℕ := 787::ps137
+private theorem c138 : F ps137 749984=60252 := by decide +kernel
+private theorem v138 : F ps138 590237761=49739033 :=
+  takeStep (p:=787) (by decide) v137 c138 rfl (by decide) (by decide) rfl
+
+private def ps139 : List ℕ := 797::ps138
+private theorem c139 : F ps138 740574=59548 := by decide +kernel
+private theorem v139 : F ps139 590237761=49679485 :=
+  takeStep (p:=797) (by decide) v138 c139 rfl (by decide) (by decide) rfl
+
+private def ps140 : List ℕ := 809::ps139
+private theorem c140 : F ps139 729589=58694 := by decide +kernel
+private theorem v140 : F ps140 590237761=49620791 :=
+  takeStep (p:=809) (by decide) v139 c140 rfl (by decide) (by decide) rfl
+
+private def ps141 : List ℕ := 811::ps140
+private theorem c141 : F ps140 727790=58543 := by decide +kernel
+private theorem v141 : F ps141 590237761=49562248 :=
+  takeStep (p:=811) (by decide) v140 c141 rfl (by decide) (by decide) rfl
+
+private def ps142 : List ℕ := 821::ps141
+private theorem c142 : F ps141 718925=57842 := by decide +kernel
+private theorem v142 : F ps142 590237761=49504406 :=
+  takeStep (p:=821) (by decide) v141 c142 rfl (by decide) (by decide) rfl
+
+private def ps143 : List ℕ := 823::ps142
+private theorem c143 : F ps142 717178=57719 := by decide +kernel
+private theorem v143 : F ps143 590237761=49446687 :=
+  takeStep (p:=823) (by decide) v142 c143 rfl (by decide) (by decide) rfl
+
+private def ps144 : List ℕ := 827::ps143
+private theorem c144 : F ps143 713709=57455 := by decide +kernel
+private theorem v144 : F ps144 590237761=49389232 :=
+  takeStep (p:=827) (by decide) v143 c144 rfl (by decide) (by decide) rfl
+
+private def ps145 : List ℕ := 829::ps144
+private theorem c145 : F ps144 711987=57322 := by decide +kernel
+private theorem v145 : F ps145 590237761=49331910 :=
+  takeStep (p:=829) (by decide) v144 c145 rfl (by decide) (by decide) rfl
+
+private theorem filter_from_test {bound : ℕ} (test : ℕ → Bool)
+    (ok : ∀ n, n≤bound → (test n=true ↔ n.Prime)) (y : ℕ) (hy : y≤bound) :
+    (List.range (y+1)).filter (fun n => decide n.Prime) =
+      (List.range (y+1)).filter test := by
+  apply List.filter_congr
+  intro n member
+  have nbound : n≤bound := by have := List.mem_range.mp member; omega
+  by_cases hp : n.Prime
+  · simp [hp,(ok n nbound).mpr hp]
+  · have miss : test n=false := Bool.eq_false_iff.mpr (mt (ok n nbound).mp hp)
+    simp [hp,miss]
+
+private def l0_52 : List ℕ := [2,3,5,7,11,13,17,19,23,29,31,37,41,43,47]
+private theorem l0_52ok : (List.range' 0 52).filter prime = l0_52 :=
+  by decide +kernel
+
+private def l52_104 : List ℕ := [53,59,61,67,71,73,79,83,89,97,101,103]
+private theorem l52_104ok : (List.range' 52 52).filter prime = l52_104 :=
+  by decide +kernel
+
+private def l0_104 : List ℕ := l0_52 ++ l52_104
+private theorem l0_104ok : (List.range' 0 104).filter prime = l0_104 :=
+  merge_filter _ 0 52 52 _ _ l0_52ok l52_104ok
+
+private def l104_156 : List ℕ := [107,109,113,127,131,137,139,149,151]
+private theorem l104_156ok : (List.range' 104 52).filter prime = l104_156 :=
+  by decide +kernel
+
+private def l156_209 : List ℕ := [157,163,167,173,179,181,191,193,197,199]
+private theorem l156_209ok : (List.range' 156 53).filter prime = l156_209 :=
+  by decide +kernel
+
+private def l104_209 : List ℕ := l104_156 ++ l156_209
+private theorem l104_209ok : (List.range' 104 105).filter prime = l104_209 :=
+  merge_filter _ 104 52 53 _ _ l104_156ok l156_209ok
+
+private def l0_209 : List ℕ := l0_104 ++ l104_209
+private theorem l0_209ok : (List.range' 0 209).filter prime = l0_209 :=
+  merge_filter _ 0 104 105 _ _ l0_104ok l104_209ok
+
+private def l209_261 : List ℕ := [211,223,227,229,233,239,241,251,257]
+private theorem l209_261ok : (List.range' 209 52).filter prime = l209_261 :=
+  by decide +kernel
+
+private def l261_314 : List ℕ := [263,269,271,277,281,283,293,307,311,313]
+private theorem l261_314ok : (List.range' 261 53).filter prime = l261_314 :=
+  by decide +kernel
+
+private def l209_314 : List ℕ := l209_261 ++ l261_314
+private theorem l209_314ok : (List.range' 209 105).filter prime = l209_314 :=
+  merge_filter _ 209 52 53 _ _ l209_261ok l261_314ok
+
+private def l314_366 : List ℕ := [317,331,337,347,349,353,359]
+private theorem l314_366ok : (List.range' 314 52).filter prime = l314_366 :=
+  by decide +kernel
+
+private def l366_419 : List ℕ := [367,373,379,383,389,397,401,409]
+private theorem l366_419ok : (List.range' 366 53).filter prime = l366_419 :=
+  by decide +kernel
+
+private def l314_419 : List ℕ := l314_366 ++ l366_419
+private theorem l314_419ok : (List.range' 314 105).filter prime = l314_419 :=
+  merge_filter _ 314 52 53 _ _ l314_366ok l366_419ok
+
+private def l209_419 : List ℕ := l209_314 ++ l314_419
+private theorem l209_419ok : (List.range' 209 210).filter prime = l209_419 :=
+  merge_filter _ 209 105 105 _ _ l209_314ok l314_419ok
+
+private def l0_419 : List ℕ := l0_209 ++ l209_419
+private theorem l0_419ok : (List.range' 0 419).filter prime = l0_419 :=
+  merge_filter _ 0 209 210 _ _ l0_209ok l209_419ok
+
+private def l419_471 : List ℕ := [419,421,431,433,439,443,449,457,461,463,467]
+private theorem l419_471ok : (List.range' 419 52).filter prime = l419_471 :=
+  by decide +kernel
+
+private def l471_524 : List ℕ := [479,487,491,499,503,509,521,523]
+private theorem l471_524ok : (List.range' 471 53).filter prime = l471_524 :=
+  by decide +kernel
+
+private def l419_524 : List ℕ := l419_471 ++ l471_524
+private theorem l419_524ok : (List.range' 419 105).filter prime = l419_524 :=
+  merge_filter _ 419 52 53 _ _ l419_471ok l471_524ok
+
+private def l524_576 : List ℕ := [541,547,557,563,569,571]
+private theorem l524_576ok : (List.range' 524 52).filter prime = l524_576 :=
+  by decide +kernel
+
+private def l576_629 : List ℕ := [577,587,593,599,601,607,613,617,619]
+private theorem l576_629ok : (List.range' 576 53).filter prime = l576_629 :=
+  by decide +kernel
+
+private def l524_629 : List ℕ := l524_576 ++ l576_629
+private theorem l524_629ok : (List.range' 524 105).filter prime = l524_629 :=
+  merge_filter _ 524 52 53 _ _ l524_576ok l576_629ok
+
+private def l419_629 : List ℕ := l419_524 ++ l524_629
+private theorem l419_629ok : (List.range' 419 210).filter prime = l419_629 :=
+  merge_filter _ 419 105 105 _ _ l419_524ok l524_629ok
+
+private def l629_681 : List ℕ := [631,641,643,647,653,659,661,673,677]
+private theorem l629_681ok : (List.range' 629 52).filter prime = l629_681 :=
+  by decide +kernel
+
+private def l681_734 : List ℕ := [683,691,701,709,719,727,733]
+private theorem l681_734ok : (List.range' 681 53).filter prime = l681_734 :=
+  by decide +kernel
+
+private def l629_734 : List ℕ := l629_681 ++ l681_734
+private theorem l629_734ok : (List.range' 629 105).filter prime = l629_734 :=
+  merge_filter _ 629 52 53 _ _ l629_681ok l681_734ok
+
+private def l734_786 : List ℕ := [739,743,751,757,761,769,773]
+private theorem l734_786ok : (List.range' 734 52).filter prime = l734_786 :=
+  by decide +kernel
+
+private def l786_839 : List ℕ := [787,797,809,811,821,823,827,829]
+private theorem l786_839ok : (List.range' 786 53).filter prime = l786_839 :=
+  by decide +kernel
+
+private def l734_839 : List ℕ := l734_786 ++ l786_839
+private theorem l734_839ok : (List.range' 734 105).filter prime = l734_839 :=
+  merge_filter _ 734 52 53 _ _ l734_786ok l786_839ok
+
+private def l629_839 : List ℕ := l629_734 ++ l734_839
+private theorem l629_839ok : (List.range' 629 210).filter prime = l629_839 :=
+  merge_filter _ 629 105 105 _ _ l629_734ok l734_839ok
+
+private def l419_839 : List ℕ := l419_629 ++ l629_839
+private theorem l419_839ok : (List.range' 419 420).filter prime = l419_839 :=
+  merge_filter _ 419 210 210 _ _ l419_629ok l629_839ok
+
+private def l0_839 : List ℕ := l0_419 ++ l419_839
+private theorem l0_839ok : (List.range' 0 839).filter prime = l0_839 :=
+  merge_filter _ 0 419 420 _ _ l0_419ok l419_839ok
+
+set_option maxRecDepth 8000 in
+private theorem last_row :
+    ((List.range (838+1)).filter (fun p => decide p.Prime)).reverse = ps145 := by
+  rw [filter_from_test prime prime_ok 838 (by decide),List.range_eq_range',l0_839ok]
+  rfl
+
+private theorem left_from_rows {bound x y val total : ℕ} (tab : ℕ → ℕ)
+    (ok : ∀ t, t ≤ bound → tab t = Nat.primeCounting t) (ps : List ℕ)
+    (cap : (y+1)^2 ≤ bound+1) (yb : y ≤ bound)
+    (row : ((List.range (y+1)).filter (fun p => decide p.Prime)).reverse = ps)
+    (value : evalPhi tab ps x = val) (sum : val+tab y=total) :
+    (((List.range (y+1)).filter (fun p => decide p.Prime)).reverse.foldr advance id x) +
+      (Nat.primesLE y).card = total := by
+  rw [agree_range tab ok y cap,row,value,Nat.primesLE_card_eq_primeCounting,←ok y yb,sum]
+
+set_option maxRecDepth 8000 in
+private theorem left_part :
+    (((List.range (838+1)).filter (fun p => decide p.Prime)).reverse.foldr advance id 590237761) +
+    (Nat.primesLE 838).card = 49332055 := by
+  exact left_from_rows tab WheelTableA590.fast_correct ps145 (by decide) (by decide) last_row (show evalPhi tab ps145 590237761 = 49331910 from v145) (by decide +kernel)
+
+private abbrev term := contribution 590237761 838 tab prime
+
+private theorem s0 : blockSum term 0 379 0 := by unfold blockSum; decide +kernel
+
+private theorem s379 : blockSum term 379 380 0 := by unfold blockSum; decide +kernel
+
+private theorem s759 : blockSum term 759 379 2155832 := by unfold blockSum; decide +kernel
+
+private theorem s1138 : blockSum term 1138 380 1894343 := by unfold blockSum; decide +kernel
+
+private theorem s1518 : blockSum term 1518 379 1478196 := by unfold blockSum; decide +kernel
+
+private theorem s1897 : blockSum term 1897 380 1171089 := by unfold blockSum; decide +kernel
+
+private theorem s2277 : blockSum term 2277 379 944771 := by unfold blockSum; decide +kernel
+
+private theorem s2656 : blockSum term 2656 380 936003 := by unfold blockSum; decide +kernel
+
+private theorem s3036 : blockSum term 3036 379 740974 := by unfold blockSum; decide +kernel
+
+private theorem s3415 : blockSum term 3415 380 681031 := by unfold blockSum; decide +kernel
+
+private theorem s3795 : blockSum term 3795 379 605229 := by unfold blockSum; decide +kernel
+
+private theorem s4174 : blockSum term 4174 380 528747 := by unfold blockSum; decide +kernel
+
+private theorem s4554 : blockSum term 4554 379 453774 := by unfold blockSum; decide +kernel
+
+private theorem s4933 : blockSum term 4933 380 471315 := by unfold blockSum; decide +kernel
+
+private theorem s5313 : blockSum term 5313 380 426620 := by unfold blockSum; decide +kernel
+
+private theorem s5693 : blockSum term 5693 380 372512 := by unfold blockSum; decide +kernel
+
+private theorem s6073 : blockSum term 6073 379 389385 := by unfold blockSum; decide +kernel
+
+private theorem s6452 : blockSum term 6452 380 317397 := by unfold blockSum; decide +kernel
+
+private theorem s6832 : blockSum term 6832 379 299843 := by unfold blockSum; decide +kernel
+
+private theorem s7211 : blockSum term 7211 380 301934 := by unfold blockSum; decide +kernel
+
+private theorem s7591 : blockSum term 7591 379 272355 := by unfold blockSum; decide +kernel
+
+private theorem s7970 : blockSum term 7970 380 238810 := by unfold blockSum; decide +kernel
+
+private theorem s8350 : blockSum term 8350 380 243341 := by unfold blockSum; decide +kernel
+
+private theorem s8730 : blockSum term 8730 380 236521 := by unfold blockSum; decide +kernel
+
+private theorem s9110 : blockSum term 9110 379 234216 := by unfold blockSum; decide +kernel
+
+private theorem s9489 : blockSum term 9489 380 207553 := by unfold blockSum; decide +kernel
+
+private theorem s9869 : blockSum term 9869 379 183290 := by unfold blockSum; decide +kernel
+
+private theorem s10248 : blockSum term 10248 380 178603 := by unfold blockSum; decide +kernel
+
+private theorem s10628 : blockSum term 10628 379 169421 := by unfold blockSum; decide +kernel
+
+private theorem s11007 : blockSum term 11007 380 153014 := by unfold blockSum; decide +kernel
+
+private theorem s11387 : blockSum term 11387 380 134282 := by unfold blockSum; decide +kernel
+
+private theorem s11767 : blockSum term 11767 380 160416 := by unfold blockSum; decide +kernel
+
+private theorem s12147 : blockSum term 12147 379 145054 := by unfold blockSum; decide +kernel
+
+private theorem s12526 : blockSum term 12526 380 131615 := by unfold blockSum; decide +kernel
+
+private theorem s12906 : blockSum term 12906 379 131434 := by unfold blockSum; decide +kernel
+
+private theorem s13285 : blockSum term 13285 380 106966 := by unfold blockSum; decide +kernel
+
+private theorem s13665 : blockSum term 13665 379 121504 := by unfold blockSum; decide +kernel
+
+private theorem s14044 : blockSum term 14044 380 93159 := by unfold blockSum; decide +kernel
+
+private theorem s14424 : blockSum term 14424 380 108477 := by unfold blockSum; decide +kernel
+
+private theorem s14804 : blockSum term 14804 380 90848 := by unfold blockSum; decide +kernel
+
+private theorem s15184 : blockSum term 15184 379 97148 := by unfold blockSum; decide +kernel
+
+private theorem s15563 : blockSum term 15563 380 91647 := by unfold blockSum; decide +kernel
+
+private theorem s15943 : blockSum term 15943 379 70193 := by unfold blockSum; decide +kernel
+
+private theorem s16322 : blockSum term 16322 380 73615 := by unfold blockSum; decide +kernel
+
+private theorem s16702 : blockSum term 16702 379 65663 := by unfold blockSum; decide +kernel
+
+private theorem s17081 : blockSum term 17081 380 63264 := by unfold blockSum; decide +kernel
+
+private theorem s17461 : blockSum term 17461 380 60727 := by unfold blockSum; decide +kernel
+
+private theorem s17841 : blockSum term 17841 380 59199 := by unfold blockSum; decide +kernel
+
+private theorem s18221 : blockSum term 18221 379 54753 := by unfold blockSum; decide +kernel
+
+private theorem s18600 : blockSum term 18600 380 37141 := by unfold blockSum; decide +kernel
+
+private theorem s18980 : blockSum term 18980 379 37823 := by unfold blockSum; decide +kernel
+
+private theorem s19359 : blockSum term 19359 380 44399 := by unfold blockSum; decide +kernel
+
+private theorem s19739 : blockSum term 19739 379 40288 := by unfold blockSum; decide +kernel
+
+private theorem s20118 : blockSum term 20118 380 32985 := by unfold blockSum; decide +kernel
+
+private theorem s20498 : blockSum term 20498 380 26409 := by unfold blockSum; decide +kernel
+
+private theorem s20878 : blockSum term 20878 380 28308 := by unfold blockSum; decide +kernel
+
+private theorem s21258 : blockSum term 21258 379 24434 := by unfold blockSum; decide +kernel
+
+private theorem s21637 : blockSum term 21637 380 19146 := by unfold blockSum; decide +kernel
+
+private theorem s22017 : blockSum term 22017 379 17332 := by unfold blockSum; decide +kernel
+
+private theorem s22396 : blockSum term 22396 380 13190 := by unfold blockSum; decide +kernel
+
+private theorem s22776 : blockSum term 22776 379 10377 := by unfold blockSum; decide +kernel
+
+private theorem s23155 : blockSum term 23155 380 6166 := by unfold blockSum; decide +kernel
+
+private theorem s23535 : blockSum term 23535 380 5203 := by unfold blockSum; decide +kernel
+
+private theorem s23915 : blockSum term 23915 380 1444 := by unfold blockSum; decide +kernel
+
+private theorem rows : blockSum term 0 24295 18490728 := (join_sums term (lo:=0) (a:=12147) (b:=12148) (join_sums term (lo:=0) (a:=6073) (b:=6074) (join_sums term (lo:=0) (a:=3036) (b:=3037) (join_sums term (lo:=0) (a:=1518) (b:=1518) (join_sums term (lo:=0) (a:=759) (b:=759) (join_sums term (lo:=0) (a:=379) (b:=380) s0 s379) (join_sums term (lo:=759) (a:=379) (b:=380) s759 s1138)) (join_sums term (lo:=1518) (a:=759) (b:=759) (join_sums term (lo:=1518) (a:=379) (b:=380) s1518 s1897) (join_sums term (lo:=2277) (a:=379) (b:=380) s2277 s2656))) (join_sums term (lo:=3036) (a:=1518) (b:=1519) (join_sums term (lo:=3036) (a:=759) (b:=759) (join_sums term (lo:=3036) (a:=379) (b:=380) s3036 s3415) (join_sums term (lo:=3795) (a:=379) (b:=380) s3795 s4174)) (join_sums term (lo:=4554) (a:=759) (b:=760) (join_sums term (lo:=4554) (a:=379) (b:=380) s4554 s4933) (join_sums term (lo:=5313) (a:=380) (b:=380) s5313 s5693)))) (join_sums term (lo:=6073) (a:=3037) (b:=3037) (join_sums term (lo:=6073) (a:=1518) (b:=1519) (join_sums term (lo:=6073) (a:=759) (b:=759) (join_sums term (lo:=6073) (a:=379) (b:=380) s6073 s6452) (join_sums term (lo:=6832) (a:=379) (b:=380) s6832 s7211)) (join_sums term (lo:=7591) (a:=759) (b:=760) (join_sums term (lo:=7591) (a:=379) (b:=380) s7591 s7970) (join_sums term (lo:=8350) (a:=380) (b:=380) s8350 s8730))) (join_sums term (lo:=9110) (a:=1518) (b:=1519) (join_sums term (lo:=9110) (a:=759) (b:=759) (join_sums term (lo:=9110) (a:=379) (b:=380) s9110 s9489) (join_sums term (lo:=9869) (a:=379) (b:=380) s9869 s10248)) (join_sums term (lo:=10628) (a:=759) (b:=760) (join_sums term (lo:=10628) (a:=379) (b:=380) s10628 s11007) (join_sums term (lo:=11387) (a:=380) (b:=380) s11387 s11767))))) (join_sums term (lo:=12147) (a:=6074) (b:=6074) (join_sums term (lo:=12147) (a:=3037) (b:=3037) (join_sums term (lo:=12147) (a:=1518) (b:=1519) (join_sums term (lo:=12147) (a:=759) (b:=759) (join_sums term (lo:=12147) (a:=379) (b:=380) s12147 s12526) (join_sums term (lo:=12906) (a:=379) (b:=380) s12906 s13285)) (join_sums term (lo:=13665) (a:=759) (b:=760) (join_sums term (lo:=13665) (a:=379) (b:=380) s13665 s14044) (join_sums term (lo:=14424) (a:=380) (b:=380) s14424 s14804))) (join_sums term (lo:=15184) (a:=1518) (b:=1519) (join_sums term (lo:=15184) (a:=759) (b:=759) (join_sums term (lo:=15184) (a:=379) (b:=380) s15184 s15563) (join_sums term (lo:=15943) (a:=379) (b:=380) s15943 s16322)) (join_sums term (lo:=16702) (a:=759) (b:=760) (join_sums term (lo:=16702) (a:=379) (b:=380) s16702 s17081) (join_sums term (lo:=17461) (a:=380) (b:=380) s17461 s17841)))) (join_sums term (lo:=18221) (a:=3037) (b:=3037) (join_sums term (lo:=18221) (a:=1518) (b:=1519) (join_sums term (lo:=18221) (a:=759) (b:=759) (join_sums term (lo:=18221) (a:=379) (b:=380) s18221 s18600) (join_sums term (lo:=18980) (a:=379) (b:=380) s18980 s19359)) (join_sums term (lo:=19739) (a:=759) (b:=760) (join_sums term (lo:=19739) (a:=379) (b:=380) s19739 s20118) (join_sums term (lo:=20498) (a:=380) (b:=380) s20498 s20878))) (join_sums term (lo:=21258) (a:=1518) (b:=1519) (join_sums term (lo:=21258) (a:=759) (b:=759) (join_sums term (lo:=21258) (a:=379) (b:=380) s21258 s21637) (join_sums term (lo:=22017) (a:=379) (b:=380) s22017 s22396)) (join_sums term (lo:=22776) (a:=759) (b:=760) (join_sums term (lo:=22776) (a:=379) (b:=380) s22776 s23155) (join_sums term (lo:=23535) (a:=380) (b:=380) s23535 s23915))))))
+
+set_option maxRecDepth 8000 in
+private theorem right_part :
+    (∑ p ∈ (Nat.primesLE 24294).filter (838 < ·),
+      (Nat.primeCounting (590237761/p) - Nat.primeCounting (p-1))) = 18490728 :=
+  right_from_blocks tab prime WheelTableA590.fast_correct prime_ok (by decide) (by decide) rows
 
 set_option maxRecDepth 12000 in
-set_option maxHeartbeats 4000000 in
-section
-private theorem at0 : Nat.count Nat.Prime 0 = 0 := rfl
-
-private theorem inc32768 : segCount (sieveW 0 32768 basePrimes) 0 32768 = 3512 := by decide +kernel
-private theorem at32768 : Nat.count Nat.Prime 32768 = 3512 :=
-  step (by decide) (by decide) at0 inc32768 (by decide) (by decide)
-private theorem inc65536 : segCount (sieveW 32768 32768 basePrimes) 0 32768 = 3030 := by decide +kernel
-private theorem at65536 : Nat.count Nat.Prime 65536 = 6542 :=
-  step (by decide) (by decide) at32768 inc65536 (by decide) (by decide)
-
-end
-
-private def start (b : ℕ) := 32768+524288*b
-private def prefixAtWord : ℕ → ℕ
-  | 0 => 0x3e2cb40e93c40366c3c0ca18902e98e00aa99e026ae6808abaa01ea88006a5ff0167d200494cc00e19200271900054b9000198e
-  | 1 => 0x7a7d881db21607313fc1bd69006ba1b019f944064269c1819bf05ca4f41638000551a4c1453ce04d8260126ca7045df1c1081e4
-  | 2 => 0xb4ec282c53c50adb2c82a84e70a670d028b36a09f29f426e181097e244250ee409090d823390908938e42162d1081dccc1f8c01
-  | 3 => 0xee3ab43aab0f0e71e8438e3540dffc68371b660d8d9a83551d20d1b2f43387450ca852831bbb00c358482fefeb0bc253c2e2284
-  | 4 => 0x126bd1448ce5d11fb378470bd1118aaa8454988111a1644386d910a926441c2b810383ec3ffddd0fc6de03e38280f557983c7239
-  | 5 => 0x15e97c056c80f157a5f8550a0e150af14534c07149b438518de9142bb804fceed13bbeec4e0fa0134bfcc4c4fc512dbe084a8fca
-  | 6 => 0x195f68464a07718f11cc62e7f81882c08612e0f18146405f738b17a566c5db80d17369f45bfcfb16c7ac05a40ed16588e85883eb
-  | 7 => 0x1cce254725dd01c60bc070a76b1bf32006ef0c41b854b06d39741b176986b81b91aa961469c9a01a3b7486811b319cd86c6659a4
-  | 8 => 0x20371908003181fca5a47e4f771f5d5a87c9bd91ef06847ae6e41e8313479323e1e15ffc777d771da8df875c8841d3b95474132b
-  | 9 => 0x239aae08d91d6232e9308be1cc22c227c8a30342255e3c887e6521e978886ccc4217cffc851a7821104e483682920a3a3081b57a
-  | 10 => 0x26f9f649b10df268e8689963562622e9897b40225b70d0960417254afd89454b224df23492a490247304490f4112406d908f4309
-  | 11 => 0x2a54f1ca87cf729e99b0a6d0e0297eb64a524c029136eca376a128a7e80a1c9a8283cbc4a01c0827d15289e6e542765c709cbf94
-  | 12 => 0x2dac154b5db4f2d417c8b42faf2cd6a5cb285372c6bd5cb0da1c2c00e48af2e722b95fbcad823d2b2b098abd60d2ac0050aa29db
-  | 13 => 0x30ffa3cc32b253095b2cc181f7302b2d4bfd8122fc0e04be2e962f565e4bc852e2eebf6cbada392e813ecb92f9e2e16b90b785c3
-  | 14 => 0x3450c34d06f6233e6e3ccec756337ce00cd1fe73312b40cb770532a8d5cc9cfb9323eb8cc8267c31d4908c67d15316a0a8c4d398
-  | 15 => 0x379e748dda76c3734ff8dc00a536cb974da5aeb3661c14d8b34c35f8034d70cb9358e2fcd5660f352488cd3be1134ba9e0d21709
-  | 16 => 0x3ae975cead3633a804a0e92e893a16fc8e7891939adb8ce5e40d39444d0e43e4038dab34e2981f387137ce0f2ab3808198df4cf6
-  | 17 => 0x3e31df0f7f56b3dc8ca0f651833d5ff54f4ad793cf7048f309983c8dee4f1650c3c24b6cefc0e13bbb934ee1c5b3b526dcec7748
-  | 18 => 0x4177fd1050ef5410f6c5036c9140a6c6101c9bd403dff10027153fd5604fe83d43f6c72cfcdfe83f038a4fb3be63e9aaf0f9992d
-  | 19 => 0x44bb6a9121cfb4453069107bac43eabad0eda1743828c50d38d2431a0150b96c942b180909f4c64248de90852ff41e064d06b0c8
-  | 20 => 0x47fd3291f250b4794f6d1d83c0472d0011be3c046c4e7d1a42f5465c8e518a22945f45bd170062458beb1155f6c4523cb113bed5
-  | 21 => 0x4b3cd3d2c235c4ad4d252a831e4a6cee128e3ad4a04f9527439a499d25125a4d4493541924055048cd471226514486532920c467
-  | 22 => 0x4e7ae5d391c814e13621377e384dabba135dea94d43d81343f2e4cdbcf5329fa54c73d6930ff934c0c2152f60d04ba47212dc236
-  | 23 => 0x51b67c1460b31514f08d446db950e7a1942cf9950806214132575018c5d3f94af4fb13cd3df67b4f49ec13c59054ee24e13aba4f
-  | 24 => 0x54f09c952f4bf54897415157a054225214fba6153bb0314e1daf5353c094c808f52ec8ed4ae37252853c949461c521dda947a8b4
-  | 25 => 0x5828f915fd5ad57c1fa15e3a5b575b3455c9eab56f42ed5b0276568d1d55966d156261ed57c96555beaad562cb755578b5549069
-  | 26 => 0x5b601216cb2885af95696b175d5a92851697c135a2b91567e12a59c4f3966456d595dd9164a8e958f6c8d630d6c588fe096171a2
-  | 27 => 0x5e959457988f45e2ee0977ee165dc83917653bc5d6173d74b8775cfac21731e6a5c943e97183fc5c2d96d6fe8355bc6c296e4d76
-  | 28 => 0x61c96bd86590f616308184bf1a60fca298325f46096201818b61602f6157ff0465fc8d097e57065f627e97cbd9a5efc1457b22bf
-  | 29 => 0x64fba459322f36495a15918a26642f7918ff1a363c93ed8e57ae6362d018cbe6562fc7598b257162960e9898b95622fce587f2ac
-  | 30 => 0x682c34d9fe4df67c61f59e4b4e675fd919cb40666fa08d9b1b2b6693f3d998425662def597eb1d65c7dd19652e26561c4594ba93
-  | 31 => 0x6b5c129aca4256af621dab0cbe6a90319a975546a2a4e5a7dd8769c4495a644be695e555a4acd068f8591a314846892351a17d40
-  | 32 => 0x6e8acf1b95f726e24f79b7c7a56dbf115b630806d591f5b498f96cf3579b301f56c8db51b16bad6c27f15afd3d36bc21fdae3cd7
-  | 33 => 0x71b8081c614f271525edc47e8370ecde9c2e85470873ddc151c2702181dbfbad86fbbff9be24696f563a5bc8dbd6ef0905baf73a
-  | 34 => 0x74e3fe5d2c573747ec59d1303974191e5cf99e273b3b05ce0360734e29dcc6e0c72e89b9cad70d72832bdc94173721d735c7aab1
-  | 35 => 0x75aefcdd5f08e7549649d45ae9
-  | _ => 0
-private def prefixAt (b : ℕ) := (prefixAtWord (b/16) >>> (26*(b%16))) % (1 <<< 26)
-private def levelAtWord : ℕ → ℕ
-  | 0 => 0x2482081c71c71861451440c3
-  | 1 => 0x30c2cb2cb2cb28a28a249249
-  | 2 => 0x38e38e38e34d34d34d34c30c
-  | 3 => 0x4504104104103cf3cf3cf3cf
-  | 4 => 0x492492492492451451451451
-  | 5 => 0x5145145144d34d34d34d34d3
-  | 6 => 0x596555555555555555554514
-  | 7 => 0x5d75d75d75d7596596596596
-  | 8 => 0x6586186186186186185d75d7
-  | 9 => 0x69a69a659659659659659659
-  | 10 => 0x6db6db6db6db69a69a69a69a
-  | 11 => 0x71c71c71c71c71c6db6db6db
-  | 12 => 0x75d75d75d75d75d75d75c71c
-  | 13 => 0x79e79e79e79e79e79e79e75d
-  | 14 => 0x7df7df7df7df7df7df7df7df
-  | 15 => 0x860820820820820820820820
-  | 16 => 0x861861861861861861861861
-  | 17 => 0x8a28a28a28a28a28a28a28a2
-  | 18 => 0x8e38e38e38e38e38e38e38e3
-  | 19 => 0x9249249249249249249248e3
-  | 20 => 0x965965965965965965964924
-  | 21 => 0x9a69a69a69a69a6965965965
-  | 22 => 0x9e79e79e79e79a69a69a69a6
-  | 23 => 0xa28a289e79e79e79e79e79e7
-  | 24 => 0xa68a28a28a28a28a28a28a28
-  | 25 => 0xa69a69a69a69a69a69a69a69
-  | 26 => 0xaaaaaaaaaaaaaaaaaaa69a69
-  | 27 => 0xaebaebaebaebaaaaaaaaaaaa
-  | 28 => 0xb2caebaebaebaebaebaebaeb
-  | 29 => 0xb2cb2cb2cb2cb2cb2cb2cb2c
-  | 30 => 0xb6db6db6db6db6db6db6cb2c
-  | 31 => 0xbaebaebaeb6db6db6db6db6d
-  | 32 => 0xbaebaebaebaebaebaebaebae
-  | 33 => 0xbefbefbefbefbefbefbefbef
-  | 34 => 0xc30c30c30c30befbefbefbef
-  | 35 => 0x30c30
-  | _ => 0
-private def levelAt (b : ℕ) := (levelAtWord (b/16) >>> (6*(b%16))) % (1 <<< 6)
-
-private def entryOk (b : ℕ) : Bool :=
-  if b ≥ 563 then true else
-  let lo := start b
-  let k := levelAt b
-  decide (0 < k ∧ k ≤ 48 ∧ 512*k ≤ 2*lo ∧ 2*(lo+524288) ≤ (512*k)^2) &&
-    (prefixAt b + segment (mask lo 524288 k) 524288 == prefixAt (b+1))
-
-private def allOk : ℕ → ℕ → Bool
-  | 0, b => entryOk b
-  | k+1, b => allOk k b && allOk k (b+2^k)
-
-private theorem both {k b : ℕ} (a : allOk k b = true) (c : allOk k (b+2^k) = true) :
-    allOk (k+1) b = true := by simp only [allOk,a,c,Bool.and_self]
-
-private theorem single {k i b : ℕ} (h : allOk k i = true) (lo : i≤b) (high : b < i+2^k) :
-    entryOk b = true := by
-  induction k generalizing i with
-  | zero =>
-    have eq : b=i := by simp only [pow_zero] at high; omega
-    subst b; exact h
-  | succ k ih =>
-    obtain ⟨a,c⟩ := Bool.and_eq_true_iff.mp h
-    rw [pow_succ] at high
-    by_cases left : b < i+2^k
-    · exact ih a lo left
-    · exact ih c (by omega) (by omega)
-
--- Each nonempty leaf certificate checks at most four sieve windows.
-set_option maxRecDepth 16000 in
-set_option maxHeartbeats 24000000 in
-section
-private theorem ok2_0 : allOk 2 0 = true := by decide +kernel
-private theorem ok2_4 : allOk 2 4 = true := by decide +kernel
-private theorem ok2_8 : allOk 2 8 = true := by decide +kernel
-private theorem ok2_12 : allOk 2 12 = true := by decide +kernel
-private theorem ok2_16 : allOk 2 16 = true := by decide +kernel
-private theorem ok2_20 : allOk 2 20 = true := by decide +kernel
-private theorem ok2_24 : allOk 2 24 = true := by decide +kernel
-private theorem ok2_28 : allOk 2 28 = true := by decide +kernel
-private theorem ok5_0 : allOk 5 0 = true :=
-  both (both (both ok2_0 ok2_4) (both ok2_8 ok2_12))
-    (both (both ok2_16 ok2_20) (both ok2_24 ok2_28))
-private theorem ok2_32 : allOk 2 32 = true := by decide +kernel
-private theorem ok2_36 : allOk 2 36 = true := by decide +kernel
-private theorem ok2_40 : allOk 2 40 = true := by decide +kernel
-private theorem ok2_44 : allOk 2 44 = true := by decide +kernel
-private theorem ok2_48 : allOk 2 48 = true := by decide +kernel
-private theorem ok2_52 : allOk 2 52 = true := by decide +kernel
-private theorem ok2_56 : allOk 2 56 = true := by decide +kernel
-private theorem ok2_60 : allOk 2 60 = true := by decide +kernel
-private theorem ok5_32 : allOk 5 32 = true :=
-  both (both (both ok2_32 ok2_36) (both ok2_40 ok2_44))
-    (both (both ok2_48 ok2_52) (both ok2_56 ok2_60))
-private theorem ok2_64 : allOk 2 64 = true := by decide +kernel
-private theorem ok2_68 : allOk 2 68 = true := by decide +kernel
-private theorem ok2_72 : allOk 2 72 = true := by decide +kernel
-private theorem ok2_76 : allOk 2 76 = true := by decide +kernel
-private theorem ok2_80 : allOk 2 80 = true := by decide +kernel
-private theorem ok2_84 : allOk 2 84 = true := by decide +kernel
-private theorem ok2_88 : allOk 2 88 = true := by decide +kernel
-private theorem ok2_92 : allOk 2 92 = true := by decide +kernel
-private theorem ok5_64 : allOk 5 64 = true :=
-  both (both (both ok2_64 ok2_68) (both ok2_72 ok2_76))
-    (both (both ok2_80 ok2_84) (both ok2_88 ok2_92))
-private theorem ok2_96 : allOk 2 96 = true := by decide +kernel
-private theorem ok2_100 : allOk 2 100 = true := by decide +kernel
-private theorem ok2_104 : allOk 2 104 = true := by decide +kernel
-private theorem ok2_108 : allOk 2 108 = true := by decide +kernel
-private theorem ok2_112 : allOk 2 112 = true := by decide +kernel
-private theorem ok2_116 : allOk 2 116 = true := by decide +kernel
-private theorem ok2_120 : allOk 2 120 = true := by decide +kernel
-private theorem ok2_124 : allOk 2 124 = true := by decide +kernel
-private theorem ok5_96 : allOk 5 96 = true :=
-  both (both (both ok2_96 ok2_100) (both ok2_104 ok2_108))
-    (both (both ok2_112 ok2_116) (both ok2_120 ok2_124))
-private theorem ok2_128 : allOk 2 128 = true := by decide +kernel
-private theorem ok2_132 : allOk 2 132 = true := by decide +kernel
-private theorem ok2_136 : allOk 2 136 = true := by decide +kernel
-private theorem ok2_140 : allOk 2 140 = true := by decide +kernel
-private theorem ok2_144 : allOk 2 144 = true := by decide +kernel
-private theorem ok2_148 : allOk 2 148 = true := by decide +kernel
-private theorem ok2_152 : allOk 2 152 = true := by decide +kernel
-private theorem ok2_156 : allOk 2 156 = true := by decide +kernel
-private theorem ok5_128 : allOk 5 128 = true :=
-  both (both (both ok2_128 ok2_132) (both ok2_136 ok2_140))
-    (both (both ok2_144 ok2_148) (both ok2_152 ok2_156))
-private theorem ok2_160 : allOk 2 160 = true := by decide +kernel
-private theorem ok2_164 : allOk 2 164 = true := by decide +kernel
-private theorem ok2_168 : allOk 2 168 = true := by decide +kernel
-private theorem ok2_172 : allOk 2 172 = true := by decide +kernel
-private theorem ok2_176 : allOk 2 176 = true := by decide +kernel
-private theorem ok2_180 : allOk 2 180 = true := by decide +kernel
-private theorem ok2_184 : allOk 2 184 = true := by decide +kernel
-private theorem ok2_188 : allOk 2 188 = true := by decide +kernel
-private theorem ok5_160 : allOk 5 160 = true :=
-  both (both (both ok2_160 ok2_164) (both ok2_168 ok2_172))
-    (both (both ok2_176 ok2_180) (both ok2_184 ok2_188))
-private theorem ok2_192 : allOk 2 192 = true := by decide +kernel
-private theorem ok2_196 : allOk 2 196 = true := by decide +kernel
-private theorem ok2_200 : allOk 2 200 = true := by decide +kernel
-private theorem ok2_204 : allOk 2 204 = true := by decide +kernel
-private theorem ok2_208 : allOk 2 208 = true := by decide +kernel
-private theorem ok2_212 : allOk 2 212 = true := by decide +kernel
-private theorem ok2_216 : allOk 2 216 = true := by decide +kernel
-private theorem ok2_220 : allOk 2 220 = true := by decide +kernel
-private theorem ok5_192 : allOk 5 192 = true :=
-  both (both (both ok2_192 ok2_196) (both ok2_200 ok2_204))
-    (both (both ok2_208 ok2_212) (both ok2_216 ok2_220))
-private theorem ok2_224 : allOk 2 224 = true := by decide +kernel
-private theorem ok2_228 : allOk 2 228 = true := by decide +kernel
-private theorem ok2_232 : allOk 2 232 = true := by decide +kernel
-private theorem ok2_236 : allOk 2 236 = true := by decide +kernel
-private theorem ok2_240 : allOk 2 240 = true := by decide +kernel
-private theorem ok2_244 : allOk 2 244 = true := by decide +kernel
-private theorem ok2_248 : allOk 2 248 = true := by decide +kernel
-private theorem ok2_252 : allOk 2 252 = true := by decide +kernel
-private theorem ok5_224 : allOk 5 224 = true :=
-  both (both (both ok2_224 ok2_228) (both ok2_232 ok2_236))
-    (both (both ok2_240 ok2_244) (both ok2_248 ok2_252))
-private theorem ok8_0 : allOk 8 0 = true :=
-  both (both (both ok5_0 ok5_32) (both ok5_64 ok5_96))
-    (both (both ok5_128 ok5_160) (both ok5_192 ok5_224))
-private theorem ok2_256 : allOk 2 256 = true := by decide +kernel
-private theorem ok2_260 : allOk 2 260 = true := by decide +kernel
-private theorem ok2_264 : allOk 2 264 = true := by decide +kernel
-private theorem ok2_268 : allOk 2 268 = true := by decide +kernel
-private theorem ok2_272 : allOk 2 272 = true := by decide +kernel
-private theorem ok2_276 : allOk 2 276 = true := by decide +kernel
-private theorem ok2_280 : allOk 2 280 = true := by decide +kernel
-private theorem ok2_284 : allOk 2 284 = true := by decide +kernel
-private theorem ok5_256 : allOk 5 256 = true :=
-  both (both (both ok2_256 ok2_260) (both ok2_264 ok2_268))
-    (both (both ok2_272 ok2_276) (both ok2_280 ok2_284))
-private theorem ok2_288 : allOk 2 288 = true := by decide +kernel
-private theorem ok2_292 : allOk 2 292 = true := by decide +kernel
-private theorem ok2_296 : allOk 2 296 = true := by decide +kernel
-private theorem ok2_300 : allOk 2 300 = true := by decide +kernel
-private theorem ok2_304 : allOk 2 304 = true := by decide +kernel
-private theorem ok2_308 : allOk 2 308 = true := by decide +kernel
-private theorem ok2_312 : allOk 2 312 = true := by decide +kernel
-private theorem ok2_316 : allOk 2 316 = true := by decide +kernel
-private theorem ok5_288 : allOk 5 288 = true :=
-  both (both (both ok2_288 ok2_292) (both ok2_296 ok2_300))
-    (both (both ok2_304 ok2_308) (both ok2_312 ok2_316))
-private theorem ok2_320 : allOk 2 320 = true := by decide +kernel
-private theorem ok2_324 : allOk 2 324 = true := by decide +kernel
-private theorem ok2_328 : allOk 2 328 = true := by decide +kernel
-private theorem ok2_332 : allOk 2 332 = true := by decide +kernel
-private theorem ok2_336 : allOk 2 336 = true := by decide +kernel
-private theorem ok2_340 : allOk 2 340 = true := by decide +kernel
-private theorem ok2_344 : allOk 2 344 = true := by decide +kernel
-private theorem ok2_348 : allOk 2 348 = true := by decide +kernel
-private theorem ok5_320 : allOk 5 320 = true :=
-  both (both (both ok2_320 ok2_324) (both ok2_328 ok2_332))
-    (both (both ok2_336 ok2_340) (both ok2_344 ok2_348))
-private theorem ok2_352 : allOk 2 352 = true := by decide +kernel
-private theorem ok2_356 : allOk 2 356 = true := by decide +kernel
-private theorem ok2_360 : allOk 2 360 = true := by decide +kernel
-private theorem ok2_364 : allOk 2 364 = true := by decide +kernel
-private theorem ok2_368 : allOk 2 368 = true := by decide +kernel
-private theorem ok2_372 : allOk 2 372 = true := by decide +kernel
-private theorem ok2_376 : allOk 2 376 = true := by decide +kernel
-private theorem ok2_380 : allOk 2 380 = true := by decide +kernel
-private theorem ok5_352 : allOk 5 352 = true :=
-  both (both (both ok2_352 ok2_356) (both ok2_360 ok2_364))
-    (both (both ok2_368 ok2_372) (both ok2_376 ok2_380))
-private theorem ok2_384 : allOk 2 384 = true := by decide +kernel
-private theorem ok2_388 : allOk 2 388 = true := by decide +kernel
-private theorem ok2_392 : allOk 2 392 = true := by decide +kernel
-private theorem ok2_396 : allOk 2 396 = true := by decide +kernel
-private theorem ok2_400 : allOk 2 400 = true := by decide +kernel
-private theorem ok2_404 : allOk 2 404 = true := by decide +kernel
-private theorem ok2_408 : allOk 2 408 = true := by decide +kernel
-private theorem ok2_412 : allOk 2 412 = true := by decide +kernel
-private theorem ok5_384 : allOk 5 384 = true :=
-  both (both (both ok2_384 ok2_388) (both ok2_392 ok2_396))
-    (both (both ok2_400 ok2_404) (both ok2_408 ok2_412))
-private theorem ok2_416 : allOk 2 416 = true := by decide +kernel
-private theorem ok2_420 : allOk 2 420 = true := by decide +kernel
-private theorem ok2_424 : allOk 2 424 = true := by decide +kernel
-private theorem ok2_428 : allOk 2 428 = true := by decide +kernel
-private theorem ok2_432 : allOk 2 432 = true := by decide +kernel
-private theorem ok2_436 : allOk 2 436 = true := by decide +kernel
-private theorem ok2_440 : allOk 2 440 = true := by decide +kernel
-private theorem ok2_444 : allOk 2 444 = true := by decide +kernel
-private theorem ok5_416 : allOk 5 416 = true :=
-  both (both (both ok2_416 ok2_420) (both ok2_424 ok2_428))
-    (both (both ok2_432 ok2_436) (both ok2_440 ok2_444))
-private theorem ok2_448 : allOk 2 448 = true := by decide +kernel
-private theorem ok2_452 : allOk 2 452 = true := by decide +kernel
-private theorem ok2_456 : allOk 2 456 = true := by decide +kernel
-private theorem ok2_460 : allOk 2 460 = true := by decide +kernel
-private theorem ok2_464 : allOk 2 464 = true := by decide +kernel
-private theorem ok2_468 : allOk 2 468 = true := by decide +kernel
-private theorem ok2_472 : allOk 2 472 = true := by decide +kernel
-private theorem ok2_476 : allOk 2 476 = true := by decide +kernel
-private theorem ok5_448 : allOk 5 448 = true :=
-  both (both (both ok2_448 ok2_452) (both ok2_456 ok2_460))
-    (both (both ok2_464 ok2_468) (both ok2_472 ok2_476))
-private theorem ok2_480 : allOk 2 480 = true := by decide +kernel
-private theorem ok2_484 : allOk 2 484 = true := by decide +kernel
-private theorem ok2_488 : allOk 2 488 = true := by decide +kernel
-private theorem ok2_492 : allOk 2 492 = true := by decide +kernel
-private theorem ok2_496 : allOk 2 496 = true := by decide +kernel
-private theorem ok2_500 : allOk 2 500 = true := by decide +kernel
-private theorem ok2_504 : allOk 2 504 = true := by decide +kernel
-private theorem ok2_508 : allOk 2 508 = true := by decide +kernel
-private theorem ok5_480 : allOk 5 480 = true :=
-  both (both (both ok2_480 ok2_484) (both ok2_488 ok2_492))
-    (both (both ok2_496 ok2_500) (both ok2_504 ok2_508))
-private theorem ok8_256 : allOk 8 256 = true :=
-  both (both (both ok5_256 ok5_288) (both ok5_320 ok5_352))
-    (both (both ok5_384 ok5_416) (both ok5_448 ok5_480))
-private theorem ok2_512 : allOk 2 512 = true := by decide +kernel
-private theorem ok2_516 : allOk 2 516 = true := by decide +kernel
-private theorem ok2_520 : allOk 2 520 = true := by decide +kernel
-private theorem ok2_524 : allOk 2 524 = true := by decide +kernel
-private theorem ok2_528 : allOk 2 528 = true := by decide +kernel
-private theorem ok2_532 : allOk 2 532 = true := by decide +kernel
-private theorem ok2_536 : allOk 2 536 = true := by decide +kernel
-private theorem ok2_540 : allOk 2 540 = true := by decide +kernel
-private theorem ok5_512 : allOk 5 512 = true :=
-  both (both (both ok2_512 ok2_516) (both ok2_520 ok2_524))
-    (both (both ok2_528 ok2_532) (both ok2_536 ok2_540))
-private theorem ok2_544 : allOk 2 544 = true := by decide +kernel
-private theorem ok2_548 : allOk 2 548 = true := by decide +kernel
-private theorem ok2_552 : allOk 2 552 = true := by decide +kernel
-private theorem ok2_556 : allOk 2 556 = true := by decide +kernel
-private theorem ok2_560 : allOk 2 560 = true := by decide +kernel
-private theorem ok2_564 : allOk 2 564 = true := by decide +kernel
-private theorem ok3_568 : allOk 3 568 = true := by decide +kernel
-private theorem ok5_544 : allOk 5 544 = true :=
-  both (both (both ok2_544 ok2_548) (both ok2_552 ok2_556))
-    (both (both ok2_560 ok2_564) ok3_568)
-private theorem ok6_576 : allOk 6 576 = true := by decide +kernel
-private theorem ok7_640 : allOk 7 640 = true := by decide +kernel
-private theorem ok8_512 : allOk 8 512 = true :=
-  both (both (both ok5_512 ok5_544) ok6_576)
-    ok7_640
-private theorem ok8_768 : allOk 8 768 = true := by decide +kernel
-private theorem ok10_0 : allOk 10 0 = true :=
-  both (both ok8_0 ok8_256)
-    (both ok8_512 ok8_768)
-
-private theorem checked {b : ℕ} (hb : b<563) :
-    (0<levelAt b ∧ levelAt b≤48 ∧ 512*levelAt b≤2*start b ∧
-      2*(start b+524288)≤(512*levelAt b)^2) ∧
-    prefixAt b + segment (mask (start b) 524288 (levelAt b)) 524288 = prefixAt (b+1) := by
-  have h := single ok10_0 (Nat.zero_le b) (show b < 0+2^10 by omega)
-  simpa only [entryOk,if_neg (by omega : ¬b≥563),Bool.and_eq_true_iff,
-    decide_eq_true_iff,beq_iff_eq] using h
-
-theorem prefix_correct (b : ℕ) (hb : b≤563) :
-    Nat.count Nat.Prime (2*start b) = prefixAt b := by
-  induction b with
-  | zero => exact at65536.trans (by decide +kernel)
-  | succ b ih =>
-    obtain ⟨⟨pos,cap,low,high⟩,add⟩ := checked (b:=b) (by omega)
-    exact advance (by decide) cap pos low high (ih (by omega)) rfl add
-      (by simp only [start]; omega)
-
-private theorem pi_even {n : ℕ} (hn : 4≤n) :
-    Nat.primeCounting n = Nat.count Nat.Prime (2*((n+1)/2)) := by
-  change Nat.count Nat.Prime (n+1) = _
-  rcases Nat.mod_two_eq_zero_or_one (n+1) with even | odd
-  · have h : 2*((n+1)/2)=n+1 := by omega
-    rw [h]
-  · have h : 2*((n+1)/2)=n := by omega
-    have evenN : 2 ∣ n := by omega
-    have np : ¬n.Prime := fun prime => by
-      have := (Nat.prime_dvd_prime_iff_eq Nat.prime_two prime).mp evenN
-      omega
-    rw [h,Nat.count_succ,if_neg np,Nat.add_zero]
-
-def rankLookup (n : ℕ) : ℕ :=
-  let u := (n+1)/2
-  let b := (u-32768)/524288
-  prefixAt b + segment (mask (start b) 524288 (levelAt b)) (u-start b)
-
-/-- The prime rank at every argument covered by the wide sieve table. -/
-theorem rankLookup_correct (n : ℕ) (hn : 65536 ≤ n) (hn' : n < 590413823) :
-    rankLookup n = Nat.primeCounting n := by
-  let u := (n+1)/2
-  let b := (u-32768)/524288
-  have bl : b<563 := by dsimp [b,u]; omega
-  have startLow : start b ≤ u := by dsimp [start,b,u]; omega
-  have within : u-start b ≤ 524288 := by dsimp [start,b,u]; omega
-  obtain ⟨⟨pos,cap,low,high⟩,_⟩ := checked bl
-  have h := @advance (start b) (u-start b) (levelAt b) (prefixAt b)
-    (segment (mask (start b) 524288 (levelAt b)) (u-start b)) (2*u) (rankLookup n)
-    within cap pos low high (prefix_correct b bl.le) rfl rfl (by omega)
-  exact h.symm.trans (pi_even (n:=n) (by omega)).symm
-
-/-- Exact prime rank at the second A247824 anchor. -/
-theorem endpoint_count : Nat.primeCounting 590237761 = 30841326 := by
-  rw [←rankLookup_correct _ (by decide) (by decide)]
-  decide +kernel
-
-end
-end A247824Rank590
+theorem exact_count : Nat.primeCounting 590237761 = 30841326 :=
+  assemble (x:=590237761) (y:=838) (z:=24294) (a:=49332055) (b:=18490728) (r:=30841326)
+    (by decide) (by decide) (by decide) (by decide) (by decide) left_part right_part (by decide)
+end CompactRank590Wheel
 
 theorem OMA.solution : OMA.R_OeisA247824_conjecture_2_R2_H4_R1_H1_R1.H2 := by
   change 30841324 ≤ Nat.primeCounting 590237761
-  rw [A247824Rank590.endpoint_count]
+  rw [CompactRank590Wheel.exact_count]
   decide
