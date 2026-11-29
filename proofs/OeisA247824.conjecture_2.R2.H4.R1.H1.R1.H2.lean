@@ -511,18 +511,6 @@ private def g44 : List ℕ := [22531, 22541, 22543, 22549, 22567, 22571, 22573, 
 private def g45 : List ℕ := [23041, 23053, 23057, 23059, 23063, 23071, 23081, 23087, 23099, 23117, 23131, 23143, 23159, 23167, 23173, 23189, 23197, 23201, 23203, 23209, 23227, 23251, 23269, 23279, 23291, 23293, 23297, 23311, 23321, 23327, 23333, 23339, 23357, 23369, 23371, 23399, 23417, 23431, 23447, 23459, 23473, 23497, 23509, 23531, 23537, 23539, 23549]
 private def g46 : List ℕ := [23557, 23561, 23563, 23567, 23581, 23593, 23599, 23603, 23609, 23623, 23627, 23629, 23633, 23663, 23669, 23671, 23677, 23687, 23689, 23719, 23741, 23743, 23747, 23753, 23761, 23767, 23773, 23789, 23801, 23813, 23819, 23827, 23831, 23833, 23857, 23869, 23873, 23879, 23887, 23893, 23899, 23909, 23911, 23917, 23929, 23957, 23971, 23977, 23981, 23993, 24001, 24007, 24019, 24023, 24029, 24043, 24049, 24061]
 private def g47 : List ℕ := [24071, 24077, 24083, 24091, 24097, 24103, 24107, 24109, 24113, 24121, 24133, 24137, 24151, 24169, 24179, 24181, 24197, 24203, 24223, 24229, 24239, 24247, 24251, 24281, 24317, 24329, 24337, 24359, 24371, 24373, 24379, 24391, 24407, 24413, 24419, 24421, 24439, 24443, 24469, 24473, 24481, 24499, 24509, 24517, 24527, 24533, 24547, 24551, 24571]
-private def g48 : List ℕ := [24593, 24611, 24623, 24631, 24659, 24671, 24677, 24683, 24691, 24697, 24709, 24733, 24749, 24763, 24767, 24781, 24793, 24799, 24809, 24821, 24841, 24847, 24851, 24859, 24877, 24889, 24907, 24917, 24919, 24923, 24943, 24953, 24967, 24971, 24977, 24979, 24989, 25013, 25031, 25033, 25037, 25057, 25073, 25087]
-private def g49 : List ℕ := [25097, 25111, 25117, 25121, 25127, 25147, 25153, 25163, 25169, 25171, 25183, 25189, 25219, 25229, 25237, 25243, 25247, 25253, 25261, 25301, 25303, 25307, 25309, 25321, 25339, 25343, 25349, 25357, 25367, 25373, 25391, 25409, 25411, 25423, 25439, 25447, 25453, 25457, 25463, 25469, 25471, 25523, 25537, 25541, 25561, 25577, 25579, 25583, 25589]
-private def g50 : List ℕ := [25601, 25603, 25609, 25621, 25633, 25639, 25643, 25657, 25667, 25673, 25679, 25693, 25703, 25717, 25733, 25741, 25747, 25759, 25763, 25771, 25793, 25799, 25801, 25819, 25841, 25847, 25849, 25867, 25873, 25889, 25903, 25913, 25919, 25931, 25933, 25939, 25943, 25951, 25969, 25981, 25997, 25999, 26003, 26017, 26021, 26029, 26041, 26053, 26083, 26099, 26107, 26111]
-private def g51 : List ℕ := [26113, 26119, 26141, 26153, 26161, 26171, 26177, 26183, 26189, 26203, 26209, 26227, 26237, 26249, 26251, 26261, 26263, 26267, 26293, 26297, 26309, 26317, 26321, 26339, 26347, 26357, 26371, 26387, 26393, 26399, 26407, 26417, 26423, 26431, 26437, 26449, 26459, 26479, 26489, 26497, 26501, 26513, 26539, 26557, 26561, 26573, 26591, 26597]
-private def g52 : List ℕ := [26627, 26633, 26641, 26647, 26669, 26681, 26683, 26687, 26693, 26699, 26701, 26711, 26713, 26717, 26723, 26729, 26731, 26737, 26759, 26777, 26783, 26801, 26813, 26821, 26833, 26839, 26849, 26861, 26863, 26879, 26881, 26891, 26893, 26903, 26921, 26927, 26947, 26951, 26953, 26959, 26981, 26987, 26993, 27011, 27017, 27031, 27043, 27059, 27061, 27067, 27073, 27077, 27091, 27103, 27107, 27109, 27127]
-private def g53 : List ℕ := [27143, 27179, 27191, 27197, 27211, 27239, 27241, 27253, 27259, 27271, 27277, 27281, 27283, 27299, 27329, 27337, 27361, 27367, 27397, 27407, 27409, 27427, 27431, 27437, 27449, 27457, 27479, 27481, 27487, 27509, 27527, 27529, 27539, 27541, 27551, 27581, 27583, 27611, 27617, 27631, 27647]
-private def g54 : List ℕ := [27653, 27673, 27689, 27691, 27697, 27701, 27733, 27737, 27739, 27743, 27749, 27751, 27763, 27767, 27773, 27779, 27791, 27793, 27799, 27803, 27809, 27817, 27823, 27827, 27847, 27851, 27883, 27893, 27901, 27917, 27919, 27941, 27943, 27947, 27953, 27961, 27967, 27983, 27997, 28001, 28019, 28027, 28031, 28051, 28057, 28069, 28081, 28087, 28097, 28099, 28109, 28111, 28123, 28151]
-private def g55 : List ℕ := [28163, 28181, 28183, 28201, 28211, 28219, 28229, 28277, 28279, 28283, 28289, 28297, 28307, 28309, 28319, 28349, 28351, 28387, 28393, 28403, 28409, 28411, 28429, 28433, 28439, 28447, 28463, 28477, 28493, 28499, 28513, 28517, 28537, 28541, 28547, 28549, 28559, 28571, 28573, 28579, 28591, 28597, 28603, 28607, 28619, 28621, 28627, 28631, 28643, 28649, 28657, 28661, 28663, 28669]
-private def g56 : List ℕ := [28687, 28697, 28703, 28711, 28723, 28729, 28751, 28753, 28759, 28771, 28789, 28793, 28807, 28813, 28817, 28837, 28843, 28859, 28867, 28871, 28879, 28901, 28909, 28921, 28927, 28933, 28949, 28961, 28979, 29009, 29017, 29021, 29023, 29027, 29033, 29059, 29063, 29077, 29101, 29123, 29129, 29131, 29137, 29147, 29153, 29167, 29173, 29179]
-private def g57 : List ℕ := [29191, 29201, 29207, 29209, 29221, 29231, 29243, 29251, 29269, 29287, 29297, 29303, 29311, 29327, 29333, 29339, 29347, 29363, 29383, 29387, 29389, 29399, 29401, 29411, 29423, 29429, 29437, 29443, 29453, 29473, 29483, 29501, 29527, 29531, 29537, 29567, 29569, 29573, 29581, 29587, 29599, 29611, 29629, 29633, 29641, 29663, 29669, 29671, 29683]
-private def g58 : List ℕ := [29717, 29723, 29741, 29753, 29759, 29761, 29789, 29803, 29819, 29833, 29837, 29851, 29863, 29867, 29873, 29879, 29881, 29917, 29921, 29927, 29947, 29959, 29983, 29989, 30011, 30013, 30029, 30047, 30059, 30071, 30089, 30091, 30097, 30103, 30109, 30113, 30119, 30133, 30137, 30139, 30161, 30169, 30181, 30187, 30197, 30203]
-private def g59 : List ℕ := [30211, 30223, 30241, 30253, 30259, 30269, 30271, 30293, 30307, 30313, 30319, 30323, 30341, 30347, 30367, 30389, 30391, 30403, 30427, 30431, 30449, 30467, 30469, 30491, 30493, 30497, 30509, 30517, 30529, 30539, 30553, 30557, 30559, 30577, 30593, 30631, 30637, 30643, 30649, 30661, 30671, 30677, 30689, 30697, 30703, 30707, 30713]
 
 private def groupAt : ℕ → List ℕ
   | 0 => g0
@@ -573,31 +561,19 @@ private def groupAt : ℕ → List ℕ
   | 45 => g45
   | 46 => g46
   | 47 => g47
-  | 48 => g48
-  | 49 => g49
-  | 50 => g50
-  | 51 => g51
-  | 52 => g52
-  | 53 => g53
-  | 54 => g54
-  | 55 => g55
-  | 56 => g56
-  | 57 => g57
-  | 58 => g58
-  | 59 => g59
   | _ => []
 
 set_option maxRecDepth 18000 in
 set_option maxHeartbeats 16000000 in
-private theorem checkedGroups : ∀ j : Fin 60, groupAt j.val = groupData (512*j.val) 512 := by
+private theorem checkedGroups : ∀ j : Fin 48, groupAt j.val = groupData (512*j.val) 512 := by
   decide +kernel
 
 private def roster (k : ℕ) := (List.range k).map groupAt
 
-private theorem group_spec (j : ℕ) (hj : j<60) : groupAt j = groupData (512*j) 512 :=
+private theorem group_spec (j : ℕ) (hj : j<48) : groupAt j = groupData (512*j) 512 :=
   checkedGroups ⟨j,hj⟩
 
-private theorem member_iff {q k : ℕ} (hk : k≤60) :
+private theorem member_iff {q k : ℕ} (hk : k≤48) :
     (∃ ps ∈ roster k, q ∈ ps) ↔ 2<q ∧ q<512*k ∧ q.Prime := by
   constructor
   · rintro ⟨ps,hm,hq⟩
@@ -617,7 +593,7 @@ private theorem member_iff {q k : ℕ} (hk : k≤60) :
 private def hits (lo w k : ℕ) : ℕ :=
   (roster k).foldl (fun a ps => a ||| mark lo w ps) 0
 
-private theorem hits_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤60) :
+private theorem hits_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤48) :
     (hits lo w k).testBit i = true ↔ ∃ q : ℕ, 2 < q ∧ q < 512*k ∧ q.Prime ∧ q ∣ 2*(lo+i)+1 := by
   have aux (bs : List (List ℕ))
       (sub : ∀ ps ∈ bs, ps ∈ roster k) (seed : ℕ) :
@@ -647,7 +623,7 @@ private def mask (lo w k : ℕ) :=
   let all := (1 <<< w)-1
   all ^^^ (all &&& hits lo w k)
 
-private theorem mask_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤60) (pos : 0<k)
+private theorem mask_spec {lo w k i : ℕ} (hi : i<w) (hk : k≤48) (pos : 0<k)
     (lb : 512*k≤2*lo) (cap : 2*(lo+w)≤(512*k)^2) :
     (mask lo w k).testBit i = true ↔ (2*(lo+i)+1).Prime := by
   rw [mask,Nat.one_shiftLeft,Nat.testBit_xor,Nat.testBit_land,Nat.testBit_two_pow_sub_one,
@@ -691,7 +667,7 @@ private theorem segment_eq (word len : ℕ) (bound : len≤524288) :
   intro i _
   simp only [Nat.testBit_mod_two_pow,Bool.and_eq_true,decide_eq_true_iff]
 
-private theorem advance {lo len k a b hi c : ℕ} (w : len≤524288) (hk : k≤60) (kp : 0<k)
+private theorem advance {lo len k a b hi c : ℕ} (w : len≤524288) (hk : k≤48) (kp : 0<k)
     (pl : 512*k≤2*lo) (cap : 2*(lo+524288)≤(512*k)^2)
     (prev : Nat.count Nat.Prime (2*lo) = a)
     (delta : segment (mask lo 524288 k) len = b) (add : a+b=c) (eq : 2*(lo+len)=hi) :
@@ -829,7 +805,7 @@ private def entryOk (b : ℕ) : Bool :=
   if b ≥ 563 then true else
   let lo := start b
   let k := levelAt b
-  decide (0 < k ∧ k ≤ 60 ∧ 512*k ≤ 2*lo ∧ 2*(lo+524288) ≤ (512*k)^2) &&
+  decide (0 < k ∧ k ≤ 48 ∧ 512*k ≤ 2*lo ∧ 2*(lo+524288) ≤ (512*k)^2) &&
     (prefixAt b + segment (mask lo 524288 k) 524288 == prefixAt (b+1))
 
 private def allOk : ℕ → ℕ → Bool
@@ -852,139 +828,225 @@ private theorem single {k i b : ℕ} (h : allOk k i = true) (lo : i≤b) (high :
     · exact ih a lo left
     · exact ih c (by omega) (by omega)
 
+-- Each nonempty leaf certificate checks at most four sieve windows.
 set_option maxRecDepth 16000 in
 set_option maxHeartbeats 24000000 in
 section
-private theorem ok4_0 : allOk 4 0 = true := by decide +kernel
-private theorem ok4_16 : allOk 4 16 = true := by decide +kernel
-private theorem ok4_32 : allOk 4 32 = true := by decide +kernel
-private theorem ok4_48 : allOk 4 48 = true := by decide +kernel
-private theorem ok4_64 : allOk 4 64 = true := by decide +kernel
-private theorem ok4_80 : allOk 4 80 = true := by decide +kernel
-private theorem ok4_96 : allOk 4 96 = true := by decide +kernel
-private theorem ok4_112 : allOk 4 112 = true := by decide +kernel
-private theorem ok4_128 : allOk 4 128 = true := by decide +kernel
-private theorem ok4_144 : allOk 4 144 = true := by decide +kernel
-private theorem ok4_160 : allOk 4 160 = true := by decide +kernel
-private theorem ok4_176 : allOk 4 176 = true := by decide +kernel
-private theorem ok4_192 : allOk 4 192 = true := by decide +kernel
-private theorem ok4_208 : allOk 4 208 = true := by decide +kernel
-private theorem ok4_224 : allOk 4 224 = true := by decide +kernel
-private theorem ok4_240 : allOk 4 240 = true := by decide +kernel
-private theorem ok4_256 : allOk 4 256 = true := by decide +kernel
-private theorem ok4_272 : allOk 4 272 = true := by decide +kernel
-private theorem ok4_288 : allOk 4 288 = true := by decide +kernel
-private theorem ok4_304 : allOk 4 304 = true := by decide +kernel
-private theorem ok4_320 : allOk 4 320 = true := by decide +kernel
-private theorem ok4_336 : allOk 4 336 = true := by decide +kernel
-private theorem ok4_352 : allOk 4 352 = true := by decide +kernel
-private theorem ok4_368 : allOk 4 368 = true := by decide +kernel
-private theorem ok4_384 : allOk 4 384 = true := by decide +kernel
-private theorem ok4_400 : allOk 4 400 = true := by decide +kernel
-private theorem ok4_416 : allOk 4 416 = true := by decide +kernel
-private theorem ok4_432 : allOk 4 432 = true := by decide +kernel
-private theorem ok4_448 : allOk 4 448 = true := by decide +kernel
-private theorem ok4_464 : allOk 4 464 = true := by decide +kernel
-private theorem ok4_480 : allOk 4 480 = true := by decide +kernel
-private theorem ok4_496 : allOk 4 496 = true := by decide +kernel
-private theorem ok4_512 : allOk 4 512 = true := by decide +kernel
-private theorem ok4_528 : allOk 4 528 = true := by decide +kernel
-private theorem ok4_544 : allOk 4 544 = true := by decide +kernel
-private theorem ok4_560 : allOk 4 560 = true := by decide +kernel
-private theorem ok4_576 : allOk 4 576 = true := by decide +kernel
-private theorem ok4_592 : allOk 4 592 = true := by decide +kernel
-private theorem ok4_608 : allOk 4 608 = true := by decide +kernel
-private theorem ok4_624 : allOk 4 624 = true := by decide +kernel
-private theorem ok4_640 : allOk 4 640 = true := by decide +kernel
-private theorem ok4_656 : allOk 4 656 = true := by decide +kernel
-private theorem ok4_672 : allOk 4 672 = true := by decide +kernel
-private theorem ok4_688 : allOk 4 688 = true := by decide +kernel
-private theorem ok4_704 : allOk 4 704 = true := by decide +kernel
-private theorem ok4_720 : allOk 4 720 = true := by decide +kernel
-private theorem ok4_736 : allOk 4 736 = true := by decide +kernel
-private theorem ok4_752 : allOk 4 752 = true := by decide +kernel
-private theorem ok4_768 : allOk 4 768 = true := by decide +kernel
-private theorem ok4_784 : allOk 4 784 = true := by decide +kernel
-private theorem ok4_800 : allOk 4 800 = true := by decide +kernel
-private theorem ok4_816 : allOk 4 816 = true := by decide +kernel
-private theorem ok4_832 : allOk 4 832 = true := by decide +kernel
-private theorem ok4_848 : allOk 4 848 = true := by decide +kernel
-private theorem ok4_864 : allOk 4 864 = true := by decide +kernel
-private theorem ok4_880 : allOk 4 880 = true := by decide +kernel
-private theorem ok4_896 : allOk 4 896 = true := by decide +kernel
-private theorem ok4_912 : allOk 4 912 = true := by decide +kernel
-private theorem ok4_928 : allOk 4 928 = true := by decide +kernel
-private theorem ok4_944 : allOk 4 944 = true := by decide +kernel
-private theorem ok4_960 : allOk 4 960 = true := by decide +kernel
-private theorem ok4_976 : allOk 4 976 = true := by decide +kernel
-private theorem ok4_992 : allOk 4 992 = true := by decide +kernel
-private theorem ok4_1008 : allOk 4 1008 = true := by decide +kernel
-private theorem ok5_0 : allOk 5 0 = true := both ok4_0 ok4_16
-private theorem ok5_32 : allOk 5 32 = true := both ok4_32 ok4_48
-private theorem ok5_64 : allOk 5 64 = true := both ok4_64 ok4_80
-private theorem ok5_96 : allOk 5 96 = true := both ok4_96 ok4_112
-private theorem ok5_128 : allOk 5 128 = true := both ok4_128 ok4_144
-private theorem ok5_160 : allOk 5 160 = true := both ok4_160 ok4_176
-private theorem ok5_192 : allOk 5 192 = true := both ok4_192 ok4_208
-private theorem ok5_224 : allOk 5 224 = true := both ok4_224 ok4_240
-private theorem ok5_256 : allOk 5 256 = true := both ok4_256 ok4_272
-private theorem ok5_288 : allOk 5 288 = true := both ok4_288 ok4_304
-private theorem ok5_320 : allOk 5 320 = true := both ok4_320 ok4_336
-private theorem ok5_352 : allOk 5 352 = true := both ok4_352 ok4_368
-private theorem ok5_384 : allOk 5 384 = true := both ok4_384 ok4_400
-private theorem ok5_416 : allOk 5 416 = true := both ok4_416 ok4_432
-private theorem ok5_448 : allOk 5 448 = true := both ok4_448 ok4_464
-private theorem ok5_480 : allOk 5 480 = true := both ok4_480 ok4_496
-private theorem ok5_512 : allOk 5 512 = true := both ok4_512 ok4_528
-private theorem ok5_544 : allOk 5 544 = true := both ok4_544 ok4_560
-private theorem ok5_576 : allOk 5 576 = true := both ok4_576 ok4_592
-private theorem ok5_608 : allOk 5 608 = true := both ok4_608 ok4_624
-private theorem ok5_640 : allOk 5 640 = true := both ok4_640 ok4_656
-private theorem ok5_672 : allOk 5 672 = true := both ok4_672 ok4_688
-private theorem ok5_704 : allOk 5 704 = true := both ok4_704 ok4_720
-private theorem ok5_736 : allOk 5 736 = true := both ok4_736 ok4_752
-private theorem ok5_768 : allOk 5 768 = true := both ok4_768 ok4_784
-private theorem ok5_800 : allOk 5 800 = true := both ok4_800 ok4_816
-private theorem ok5_832 : allOk 5 832 = true := both ok4_832 ok4_848
-private theorem ok5_864 : allOk 5 864 = true := both ok4_864 ok4_880
-private theorem ok5_896 : allOk 5 896 = true := both ok4_896 ok4_912
-private theorem ok5_928 : allOk 5 928 = true := both ok4_928 ok4_944
-private theorem ok5_960 : allOk 5 960 = true := both ok4_960 ok4_976
-private theorem ok5_992 : allOk 5 992 = true := both ok4_992 ok4_1008
-private theorem ok6_0 : allOk 6 0 = true := both ok5_0 ok5_32
-private theorem ok6_64 : allOk 6 64 = true := both ok5_64 ok5_96
-private theorem ok6_128 : allOk 6 128 = true := both ok5_128 ok5_160
-private theorem ok6_192 : allOk 6 192 = true := both ok5_192 ok5_224
-private theorem ok6_256 : allOk 6 256 = true := both ok5_256 ok5_288
-private theorem ok6_320 : allOk 6 320 = true := both ok5_320 ok5_352
-private theorem ok6_384 : allOk 6 384 = true := both ok5_384 ok5_416
-private theorem ok6_448 : allOk 6 448 = true := both ok5_448 ok5_480
-private theorem ok6_512 : allOk 6 512 = true := both ok5_512 ok5_544
-private theorem ok6_576 : allOk 6 576 = true := both ok5_576 ok5_608
-private theorem ok6_640 : allOk 6 640 = true := both ok5_640 ok5_672
-private theorem ok6_704 : allOk 6 704 = true := both ok5_704 ok5_736
-private theorem ok6_768 : allOk 6 768 = true := both ok5_768 ok5_800
-private theorem ok6_832 : allOk 6 832 = true := both ok5_832 ok5_864
-private theorem ok6_896 : allOk 6 896 = true := both ok5_896 ok5_928
-private theorem ok6_960 : allOk 6 960 = true := both ok5_960 ok5_992
-private theorem ok7_0 : allOk 7 0 = true := both ok6_0 ok6_64
-private theorem ok7_128 : allOk 7 128 = true := both ok6_128 ok6_192
-private theorem ok7_256 : allOk 7 256 = true := both ok6_256 ok6_320
-private theorem ok7_384 : allOk 7 384 = true := both ok6_384 ok6_448
-private theorem ok7_512 : allOk 7 512 = true := both ok6_512 ok6_576
-private theorem ok7_640 : allOk 7 640 = true := both ok6_640 ok6_704
-private theorem ok7_768 : allOk 7 768 = true := both ok6_768 ok6_832
-private theorem ok7_896 : allOk 7 896 = true := both ok6_896 ok6_960
-private theorem ok8_0 : allOk 8 0 = true := both ok7_0 ok7_128
-private theorem ok8_256 : allOk 8 256 = true := both ok7_256 ok7_384
-private theorem ok8_512 : allOk 8 512 = true := both ok7_512 ok7_640
-private theorem ok8_768 : allOk 8 768 = true := both ok7_768 ok7_896
-private theorem ok9_0 : allOk 9 0 = true := both ok8_0 ok8_256
-private theorem ok9_512 : allOk 9 512 = true := both ok8_512 ok8_768
-private theorem ok10_0 : allOk 10 0 = true := both ok9_0 ok9_512
+private theorem ok2_0 : allOk 2 0 = true := by decide +kernel
+private theorem ok2_4 : allOk 2 4 = true := by decide +kernel
+private theorem ok2_8 : allOk 2 8 = true := by decide +kernel
+private theorem ok2_12 : allOk 2 12 = true := by decide +kernel
+private theorem ok2_16 : allOk 2 16 = true := by decide +kernel
+private theorem ok2_20 : allOk 2 20 = true := by decide +kernel
+private theorem ok2_24 : allOk 2 24 = true := by decide +kernel
+private theorem ok2_28 : allOk 2 28 = true := by decide +kernel
+private theorem ok5_0 : allOk 5 0 = true :=
+  both (both (both ok2_0 ok2_4) (both ok2_8 ok2_12))
+    (both (both ok2_16 ok2_20) (both ok2_24 ok2_28))
+private theorem ok2_32 : allOk 2 32 = true := by decide +kernel
+private theorem ok2_36 : allOk 2 36 = true := by decide +kernel
+private theorem ok2_40 : allOk 2 40 = true := by decide +kernel
+private theorem ok2_44 : allOk 2 44 = true := by decide +kernel
+private theorem ok2_48 : allOk 2 48 = true := by decide +kernel
+private theorem ok2_52 : allOk 2 52 = true := by decide +kernel
+private theorem ok2_56 : allOk 2 56 = true := by decide +kernel
+private theorem ok2_60 : allOk 2 60 = true := by decide +kernel
+private theorem ok5_32 : allOk 5 32 = true :=
+  both (both (both ok2_32 ok2_36) (both ok2_40 ok2_44))
+    (both (both ok2_48 ok2_52) (both ok2_56 ok2_60))
+private theorem ok2_64 : allOk 2 64 = true := by decide +kernel
+private theorem ok2_68 : allOk 2 68 = true := by decide +kernel
+private theorem ok2_72 : allOk 2 72 = true := by decide +kernel
+private theorem ok2_76 : allOk 2 76 = true := by decide +kernel
+private theorem ok2_80 : allOk 2 80 = true := by decide +kernel
+private theorem ok2_84 : allOk 2 84 = true := by decide +kernel
+private theorem ok2_88 : allOk 2 88 = true := by decide +kernel
+private theorem ok2_92 : allOk 2 92 = true := by decide +kernel
+private theorem ok5_64 : allOk 5 64 = true :=
+  both (both (both ok2_64 ok2_68) (both ok2_72 ok2_76))
+    (both (both ok2_80 ok2_84) (both ok2_88 ok2_92))
+private theorem ok2_96 : allOk 2 96 = true := by decide +kernel
+private theorem ok2_100 : allOk 2 100 = true := by decide +kernel
+private theorem ok2_104 : allOk 2 104 = true := by decide +kernel
+private theorem ok2_108 : allOk 2 108 = true := by decide +kernel
+private theorem ok2_112 : allOk 2 112 = true := by decide +kernel
+private theorem ok2_116 : allOk 2 116 = true := by decide +kernel
+private theorem ok2_120 : allOk 2 120 = true := by decide +kernel
+private theorem ok2_124 : allOk 2 124 = true := by decide +kernel
+private theorem ok5_96 : allOk 5 96 = true :=
+  both (both (both ok2_96 ok2_100) (both ok2_104 ok2_108))
+    (both (both ok2_112 ok2_116) (both ok2_120 ok2_124))
+private theorem ok2_128 : allOk 2 128 = true := by decide +kernel
+private theorem ok2_132 : allOk 2 132 = true := by decide +kernel
+private theorem ok2_136 : allOk 2 136 = true := by decide +kernel
+private theorem ok2_140 : allOk 2 140 = true := by decide +kernel
+private theorem ok2_144 : allOk 2 144 = true := by decide +kernel
+private theorem ok2_148 : allOk 2 148 = true := by decide +kernel
+private theorem ok2_152 : allOk 2 152 = true := by decide +kernel
+private theorem ok2_156 : allOk 2 156 = true := by decide +kernel
+private theorem ok5_128 : allOk 5 128 = true :=
+  both (both (both ok2_128 ok2_132) (both ok2_136 ok2_140))
+    (both (both ok2_144 ok2_148) (both ok2_152 ok2_156))
+private theorem ok2_160 : allOk 2 160 = true := by decide +kernel
+private theorem ok2_164 : allOk 2 164 = true := by decide +kernel
+private theorem ok2_168 : allOk 2 168 = true := by decide +kernel
+private theorem ok2_172 : allOk 2 172 = true := by decide +kernel
+private theorem ok2_176 : allOk 2 176 = true := by decide +kernel
+private theorem ok2_180 : allOk 2 180 = true := by decide +kernel
+private theorem ok2_184 : allOk 2 184 = true := by decide +kernel
+private theorem ok2_188 : allOk 2 188 = true := by decide +kernel
+private theorem ok5_160 : allOk 5 160 = true :=
+  both (both (both ok2_160 ok2_164) (both ok2_168 ok2_172))
+    (both (both ok2_176 ok2_180) (both ok2_184 ok2_188))
+private theorem ok2_192 : allOk 2 192 = true := by decide +kernel
+private theorem ok2_196 : allOk 2 196 = true := by decide +kernel
+private theorem ok2_200 : allOk 2 200 = true := by decide +kernel
+private theorem ok2_204 : allOk 2 204 = true := by decide +kernel
+private theorem ok2_208 : allOk 2 208 = true := by decide +kernel
+private theorem ok2_212 : allOk 2 212 = true := by decide +kernel
+private theorem ok2_216 : allOk 2 216 = true := by decide +kernel
+private theorem ok2_220 : allOk 2 220 = true := by decide +kernel
+private theorem ok5_192 : allOk 5 192 = true :=
+  both (both (both ok2_192 ok2_196) (both ok2_200 ok2_204))
+    (both (both ok2_208 ok2_212) (both ok2_216 ok2_220))
+private theorem ok2_224 : allOk 2 224 = true := by decide +kernel
+private theorem ok2_228 : allOk 2 228 = true := by decide +kernel
+private theorem ok2_232 : allOk 2 232 = true := by decide +kernel
+private theorem ok2_236 : allOk 2 236 = true := by decide +kernel
+private theorem ok2_240 : allOk 2 240 = true := by decide +kernel
+private theorem ok2_244 : allOk 2 244 = true := by decide +kernel
+private theorem ok2_248 : allOk 2 248 = true := by decide +kernel
+private theorem ok2_252 : allOk 2 252 = true := by decide +kernel
+private theorem ok5_224 : allOk 5 224 = true :=
+  both (both (both ok2_224 ok2_228) (both ok2_232 ok2_236))
+    (both (both ok2_240 ok2_244) (both ok2_248 ok2_252))
+private theorem ok8_0 : allOk 8 0 = true :=
+  both (both (both ok5_0 ok5_32) (both ok5_64 ok5_96))
+    (both (both ok5_128 ok5_160) (both ok5_192 ok5_224))
+private theorem ok2_256 : allOk 2 256 = true := by decide +kernel
+private theorem ok2_260 : allOk 2 260 = true := by decide +kernel
+private theorem ok2_264 : allOk 2 264 = true := by decide +kernel
+private theorem ok2_268 : allOk 2 268 = true := by decide +kernel
+private theorem ok2_272 : allOk 2 272 = true := by decide +kernel
+private theorem ok2_276 : allOk 2 276 = true := by decide +kernel
+private theorem ok2_280 : allOk 2 280 = true := by decide +kernel
+private theorem ok2_284 : allOk 2 284 = true := by decide +kernel
+private theorem ok5_256 : allOk 5 256 = true :=
+  both (both (both ok2_256 ok2_260) (both ok2_264 ok2_268))
+    (both (both ok2_272 ok2_276) (both ok2_280 ok2_284))
+private theorem ok2_288 : allOk 2 288 = true := by decide +kernel
+private theorem ok2_292 : allOk 2 292 = true := by decide +kernel
+private theorem ok2_296 : allOk 2 296 = true := by decide +kernel
+private theorem ok2_300 : allOk 2 300 = true := by decide +kernel
+private theorem ok2_304 : allOk 2 304 = true := by decide +kernel
+private theorem ok2_308 : allOk 2 308 = true := by decide +kernel
+private theorem ok2_312 : allOk 2 312 = true := by decide +kernel
+private theorem ok2_316 : allOk 2 316 = true := by decide +kernel
+private theorem ok5_288 : allOk 5 288 = true :=
+  both (both (both ok2_288 ok2_292) (both ok2_296 ok2_300))
+    (both (both ok2_304 ok2_308) (both ok2_312 ok2_316))
+private theorem ok2_320 : allOk 2 320 = true := by decide +kernel
+private theorem ok2_324 : allOk 2 324 = true := by decide +kernel
+private theorem ok2_328 : allOk 2 328 = true := by decide +kernel
+private theorem ok2_332 : allOk 2 332 = true := by decide +kernel
+private theorem ok2_336 : allOk 2 336 = true := by decide +kernel
+private theorem ok2_340 : allOk 2 340 = true := by decide +kernel
+private theorem ok2_344 : allOk 2 344 = true := by decide +kernel
+private theorem ok2_348 : allOk 2 348 = true := by decide +kernel
+private theorem ok5_320 : allOk 5 320 = true :=
+  both (both (both ok2_320 ok2_324) (both ok2_328 ok2_332))
+    (both (both ok2_336 ok2_340) (both ok2_344 ok2_348))
+private theorem ok2_352 : allOk 2 352 = true := by decide +kernel
+private theorem ok2_356 : allOk 2 356 = true := by decide +kernel
+private theorem ok2_360 : allOk 2 360 = true := by decide +kernel
+private theorem ok2_364 : allOk 2 364 = true := by decide +kernel
+private theorem ok2_368 : allOk 2 368 = true := by decide +kernel
+private theorem ok2_372 : allOk 2 372 = true := by decide +kernel
+private theorem ok2_376 : allOk 2 376 = true := by decide +kernel
+private theorem ok2_380 : allOk 2 380 = true := by decide +kernel
+private theorem ok5_352 : allOk 5 352 = true :=
+  both (both (both ok2_352 ok2_356) (both ok2_360 ok2_364))
+    (both (both ok2_368 ok2_372) (both ok2_376 ok2_380))
+private theorem ok2_384 : allOk 2 384 = true := by decide +kernel
+private theorem ok2_388 : allOk 2 388 = true := by decide +kernel
+private theorem ok2_392 : allOk 2 392 = true := by decide +kernel
+private theorem ok2_396 : allOk 2 396 = true := by decide +kernel
+private theorem ok2_400 : allOk 2 400 = true := by decide +kernel
+private theorem ok2_404 : allOk 2 404 = true := by decide +kernel
+private theorem ok2_408 : allOk 2 408 = true := by decide +kernel
+private theorem ok2_412 : allOk 2 412 = true := by decide +kernel
+private theorem ok5_384 : allOk 5 384 = true :=
+  both (both (both ok2_384 ok2_388) (both ok2_392 ok2_396))
+    (both (both ok2_400 ok2_404) (both ok2_408 ok2_412))
+private theorem ok2_416 : allOk 2 416 = true := by decide +kernel
+private theorem ok2_420 : allOk 2 420 = true := by decide +kernel
+private theorem ok2_424 : allOk 2 424 = true := by decide +kernel
+private theorem ok2_428 : allOk 2 428 = true := by decide +kernel
+private theorem ok2_432 : allOk 2 432 = true := by decide +kernel
+private theorem ok2_436 : allOk 2 436 = true := by decide +kernel
+private theorem ok2_440 : allOk 2 440 = true := by decide +kernel
+private theorem ok2_444 : allOk 2 444 = true := by decide +kernel
+private theorem ok5_416 : allOk 5 416 = true :=
+  both (both (both ok2_416 ok2_420) (both ok2_424 ok2_428))
+    (both (both ok2_432 ok2_436) (both ok2_440 ok2_444))
+private theorem ok2_448 : allOk 2 448 = true := by decide +kernel
+private theorem ok2_452 : allOk 2 452 = true := by decide +kernel
+private theorem ok2_456 : allOk 2 456 = true := by decide +kernel
+private theorem ok2_460 : allOk 2 460 = true := by decide +kernel
+private theorem ok2_464 : allOk 2 464 = true := by decide +kernel
+private theorem ok2_468 : allOk 2 468 = true := by decide +kernel
+private theorem ok2_472 : allOk 2 472 = true := by decide +kernel
+private theorem ok2_476 : allOk 2 476 = true := by decide +kernel
+private theorem ok5_448 : allOk 5 448 = true :=
+  both (both (both ok2_448 ok2_452) (both ok2_456 ok2_460))
+    (both (both ok2_464 ok2_468) (both ok2_472 ok2_476))
+private theorem ok2_480 : allOk 2 480 = true := by decide +kernel
+private theorem ok2_484 : allOk 2 484 = true := by decide +kernel
+private theorem ok2_488 : allOk 2 488 = true := by decide +kernel
+private theorem ok2_492 : allOk 2 492 = true := by decide +kernel
+private theorem ok2_496 : allOk 2 496 = true := by decide +kernel
+private theorem ok2_500 : allOk 2 500 = true := by decide +kernel
+private theorem ok2_504 : allOk 2 504 = true := by decide +kernel
+private theorem ok2_508 : allOk 2 508 = true := by decide +kernel
+private theorem ok5_480 : allOk 5 480 = true :=
+  both (both (both ok2_480 ok2_484) (both ok2_488 ok2_492))
+    (both (both ok2_496 ok2_500) (both ok2_504 ok2_508))
+private theorem ok8_256 : allOk 8 256 = true :=
+  both (both (both ok5_256 ok5_288) (both ok5_320 ok5_352))
+    (both (both ok5_384 ok5_416) (both ok5_448 ok5_480))
+private theorem ok2_512 : allOk 2 512 = true := by decide +kernel
+private theorem ok2_516 : allOk 2 516 = true := by decide +kernel
+private theorem ok2_520 : allOk 2 520 = true := by decide +kernel
+private theorem ok2_524 : allOk 2 524 = true := by decide +kernel
+private theorem ok2_528 : allOk 2 528 = true := by decide +kernel
+private theorem ok2_532 : allOk 2 532 = true := by decide +kernel
+private theorem ok2_536 : allOk 2 536 = true := by decide +kernel
+private theorem ok2_540 : allOk 2 540 = true := by decide +kernel
+private theorem ok5_512 : allOk 5 512 = true :=
+  both (both (both ok2_512 ok2_516) (both ok2_520 ok2_524))
+    (both (both ok2_528 ok2_532) (both ok2_536 ok2_540))
+private theorem ok2_544 : allOk 2 544 = true := by decide +kernel
+private theorem ok2_548 : allOk 2 548 = true := by decide +kernel
+private theorem ok2_552 : allOk 2 552 = true := by decide +kernel
+private theorem ok2_556 : allOk 2 556 = true := by decide +kernel
+private theorem ok2_560 : allOk 2 560 = true := by decide +kernel
+private theorem ok2_564 : allOk 2 564 = true := by decide +kernel
+private theorem ok3_568 : allOk 3 568 = true := by decide +kernel
+private theorem ok5_544 : allOk 5 544 = true :=
+  both (both (both ok2_544 ok2_548) (both ok2_552 ok2_556))
+    (both (both ok2_560 ok2_564) ok3_568)
+private theorem ok6_576 : allOk 6 576 = true := by decide +kernel
+private theorem ok7_640 : allOk 7 640 = true := by decide +kernel
+private theorem ok8_512 : allOk 8 512 = true :=
+  both (both (both ok5_512 ok5_544) ok6_576)
+    ok7_640
+private theorem ok8_768 : allOk 8 768 = true := by decide +kernel
+private theorem ok10_0 : allOk 10 0 = true :=
+  both (both ok8_0 ok8_256)
+    (both ok8_512 ok8_768)
 
 private theorem checked {b : ℕ} (hb : b<563) :
-    (0<levelAt b ∧ levelAt b≤60 ∧ 512*levelAt b≤2*start b ∧
+    (0<levelAt b ∧ levelAt b≤48 ∧ 512*levelAt b≤2*start b ∧
       2*(start b+524288)≤(512*levelAt b)^2) ∧
     prefixAt b + segment (mask (start b) 524288 (levelAt b)) 524288 = prefixAt (b+1) := by
   have h := single ok10_0 (Nat.zero_le b) (show b < 0+2^10 by omega)
